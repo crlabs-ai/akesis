@@ -1,5 +1,7 @@
 import React, { useState, useSyncExternalStore } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { Moon, Sun } from 'lucide-react'
+import { readTheme, saveTheme, type ConsoleTheme } from '../../lib/consoleTheme'
 import { apiClient, refreshSession } from '../../services/api'
 import { session } from '../../services/session'
 import { ApiErrorPanel } from '../Common/ApiErrorPanel'
@@ -17,6 +19,7 @@ export const SettingsView: React.FC = () => {
   const [message, setMessage] = useState<string | null>(null)
   const [teamName, setTeamName] = useState('')
   const [rename, setRename] = useState('')
+  const [theme, setTheme] = useState<ConsoleTheme>(readTheme)
   const { me, workspace } = state
   if (!me || !workspace) return null
   const owner = workspace.role === 'owner'
@@ -71,6 +74,30 @@ export const SettingsView: React.FC = () => {
             Sign out of every session
           </button>
         </div>
+      </section>
+
+      <section className={styles.section} aria-labelledby="appearance-title">
+        <h2 id="appearance-title" className={styles.sectionTitle}>
+          Appearance
+        </h2>
+        <div className="theme-switch" role="radiogroup" aria-labelledby="appearance-title">
+          {([['dark', 'Dark', Moon], ['light', 'Light', Sun]] as const).map(([value, label, Icon]) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={theme === value}
+              onClick={() => {
+                setTheme(value)
+                saveTheme(value)
+              }}
+            >
+              <Icon size={14} aria-hidden="true" />
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className={styles.note}>Saved in this browser only.</p>
       </section>
 
       <section className={styles.section} aria-labelledby="workspace-title">

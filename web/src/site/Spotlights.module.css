@@ -320,3 +320,16 @@
     animation: none;
   }
 }
+
+/* The failing log line: when the line and its tag do not fit side by side, the tag moves to its
+   own line instead of being pushed out of the screen. */
+.logRow.lit {
+  flex-wrap: wrap;
+  row-gap: 6px;
+  padding-block: 6px;
+}
+
+.logRow.lit .mono {
+  min-width: 0;
+  max-width: 100%;
+}

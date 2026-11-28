@@ -35,6 +35,11 @@
   color: var(--ak-text);
 }
 
+.tab:focus-visible {
+  outline: 2px solid var(--ak-focus);
+  outline-offset: 2px;
+}
+
 .tab[aria-selected='true'] {
   background: var(--ak-bg-hover);
   color: var(--ak-text);
@@ -44,4 +49,25 @@
 .panel:focus-visible {
   outline: 2px solid var(--ak-focus);
   outline-offset: 4px;
+}
+
+/* Narrow screens: the tabs share the full width, so every tab shows without sideways scrolling,
+   and each is a 44px touch target. */
+@media (max-width: 560px) {
+  .list {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    width: 100%;
+    overflow-x: visible;
+  }
+
+  .tab {
+    min-width: 0;
+    height: 44px;
+    padding: 0 var(--ak-space-2);
+    font-size: var(--ak-text-xs);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }

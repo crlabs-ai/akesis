@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import LandingPage from '../site/LandingPage'
-import { CONSOLE_PATH, REPOSITORY_URL, WORKFLOW } from '../site/content'
+import { AUTHOR, COMPANY_LINKEDIN_URL, COMPANY_URL, CONSOLE_PATH, REPOSITORY_URL, WORKFLOW } from '../site/content'
 
 function renderLanding() {
   return render(
@@ -58,7 +58,7 @@ describe('landing page', () => {
     links
       .filter((link) => link.getAttribute('href')?.startsWith('http'))
       .forEach((link) => {
-        expect(link).toHaveAttribute('href', REPOSITORY_URL)
+        expect([REPOSITORY_URL, COMPANY_URL, AUTHOR.url, COMPANY_LINKEDIN_URL, AUTHOR.linkedin]).toContain(link.getAttribute('href'))
         expect(link).toHaveAttribute('rel', 'noopener noreferrer')
       })
 

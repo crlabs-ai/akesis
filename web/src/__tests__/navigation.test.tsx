@@ -45,8 +45,8 @@ describe('grouped navigation', () => {
   it('labels each group in the expanded rail and keeps every route reachable', () => {
     renderShell()
     const primary = screen.getByRole('navigation', { name: 'Primary' })
-    expect(within(primary).getByText('Operate')).toBeInTheDocument()
-    expect(within(primary).getByText('Delivery & health')).toBeInTheDocument()
+    expect(within(primary).getByText('Engine')).toBeInTheDocument()
+    expect(within(primary).getByText('Signals')).toBeInTheDocument()
     for (const route of ALL_ROUTES) {
       expect(within(primary).getByRole('link', { name: route.label })).toHaveAttribute('href', route.to)
     }
@@ -129,7 +129,7 @@ describe('command palette', () => {
 
   it('opens from the header button and from the window event', () => {
     renderShell()
-    fireEvent.click(screen.getByRole('button', { name: 'Jump to a page (command palette)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Jump to a page' }))
     expect(screen.getByRole('dialog', { name: 'Jump to a page' })).toBeInTheDocument()
     fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Escape' })
     act(() => {
@@ -141,7 +141,7 @@ describe('command palette', () => {
 
   it('returns focus to the element that was focused before it opened', () => {
     renderShell()
-    const trigger = screen.getByRole('button', { name: 'Jump to a page (command palette)' })
+    const trigger = screen.getByRole('button', { name: 'Jump to a page' })
     trigger.focus()
     fireEvent.click(trigger)
     fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Escape' })

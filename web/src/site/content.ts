@@ -167,6 +167,13 @@ export const INTEGRATIONS = [
   },
 ] as const
 
+/** The holding company Akesis is published under (GitHub org crlabs-ai). */
+export const COMPANY = 'CRLabs AI'
+export const COMPANY_URL = 'https://github.com/crlabs-ai'
+/** LinkedIn pages; a link renders only when its URL is set. */
+export const COMPANY_LINKEDIN_URL: string | null = null
+export const AUTHOR = { name: 'Cholan Abhaynadh Kinnera', url: 'https://github.com/Cholan-kinnera', linkedin: null as string | null }
+
 export const NAV_LINKS = [
   { href: '#workflow', label: 'Workflow' },
   { href: '#capabilities', label: 'Capabilities' },

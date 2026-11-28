@@ -3,8 +3,8 @@ import { ArrowUpRight, Boxes, BrainCircuit, CheckCheck, FileDiff, GitPullRequest
 import { Badge, ButtonLink, Card, CodeBlock, Logo } from '../design'
 import { gsap } from '../design/motion'
 import { sceneState } from './sceneState'
-import { CAPABILITIES, CONSOLE_PATH, INTEGRATIONS, NAV_LINKS, PRINCIPLES, PROBLEMS, REPOSITORY_URL, SANDBOX_COMMAND } from './content'
-import { GitHubMark } from './icons'
+import { AUTHOR, CAPABILITIES, COMPANY, COMPANY_LINKEDIN_URL, COMPANY_URL, CONSOLE_PATH, INTEGRATIONS, NAV_LINKS, PRINCIPLES, PROBLEMS, REPOSITORY_URL, SANDBOX_COMMAND } from './content'
+import { GitHubMark, LinkedInMark } from './icons'
 import styles from './Sections.module.css'
 
 function SectionHeader({ id, eyebrow, title, lead }: { id: string; eyebrow: string; title: string; lead?: string }) {
@@ -188,15 +188,38 @@ export function FinalCta() {
 }
 
 export function SiteFooter() {
+  const linkedin = [COMPANY_LINKEDIN_URL, AUTHOR.linkedin].find(Boolean)
   return (
     <footer className={styles.footer}>
-      <div className={`ak-container ${styles.footerInner}`}>
-        <Logo />
-        <nav aria-label="Footer" className={styles.footerLinks}>
-          {NAV_LINKS.map((link) => <a key={link.href} href={link.href}>{link.label}</a>)}
-          <a href={REPOSITORY_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
-        </nav>
-        <p className={styles.footerNote}>Private preview · Akesis never merges a pull request on its own.</p>
+      <div className="ak-container">
+        <div className={styles.footerTop}>
+          <Logo />
+          <nav aria-label="Footer" className={styles.footerLinks}>
+            {NAV_LINKS.map((link) => <a key={link.href} href={link.href}>{link.label}</a>)}
+            <a href={CONSOLE_PATH}>Console</a>
+          </nav>
+          <div className={styles.footerSocial}>
+            <a href={REPOSITORY_URL} target="_blank" rel="noopener noreferrer" aria-label="Akesis on GitHub">
+              <GitHubMark size={16} />
+            </a>
+            {linkedin && (
+              <a href={linkedin} target="_blank" rel="noopener noreferrer" aria-label="LinkedIn">
+                <LinkedInMark size={16} />
+              </a>
+            )}
+          </div>
+        </div>
+        <div className={styles.footerBottom}>
+          <p>
+            © {new Date().getFullYear()}{' '}
+            <a href={COMPANY_URL} target="_blank" rel="noopener noreferrer">{COMPANY}</a>. All rights reserved.
+            Akesis never merges a pull request on its own.
+          </p>
+          <p>
+            Built by <a href={AUTHOR.url} target="_blank" rel="noopener noreferrer">{AUTHOR.name}</a>
+            {AUTHOR.linkedin && <> · <a href={AUTHOR.linkedin} target="_blank" rel="noopener noreferrer">LinkedIn</a></>}
+          </p>
+        </div>
       </div>
     </footer>
   )

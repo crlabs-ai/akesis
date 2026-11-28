@@ -1,11 +1,13 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { NavLink } from 'react-router-dom'
+import React, { useEffect, useRef, useState } from 'react'
+import { Link, NavLink } from 'react-router-dom'
 import { gsap } from 'gsap'
 import { PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import { ROUTE_GROUPS } from '../../lib/routes'
+import { Logo } from '../../design/components/Logo'
+import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 
 const STORAGE_KEY = 'akesis.sidebar.expanded'
-const EXPANDED_WIDTH = 224
+const EXPANDED_WIDTH = 240
 const COLLAPSED_WIDTH = 56
 const MOBILE_QUERY = '(max-width: 860px)'
 
@@ -35,7 +37,6 @@ export const NavRail: React.FC = () => {
   const [expanded, setExpanded] = useState<boolean>(readPreference)
   const [isMobile, setIsMobile] = useState<boolean>(() => matches(MOBILE_QUERY))
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false)
-  const asideRef = useRef<HTMLElement>(null)
   const drawerRef = useRef<HTMLElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
 
@@ -48,21 +49,8 @@ export const NavRail: React.FC = () => {
     return () => mql.removeEventListener('change', onChange)
   }, [])
 
-  // Desktop width transition (GSAP). Reduced motion applies the width instantly.
-  useLayoutEffect(() => {
-    const el = asideRef.current
-    if (!el || isMobile) return
-    const target = expanded ? EXPANDED_WIDTH : COLLAPSED_WIDTH
-    const tween = gsap.to(el, {
-      width: target,
-      duration: prefersReducedMotion() ? 0 : 0.18,
-      ease: 'power2.out',
-      overwrite: 'auto',
-    })
-    return () => {
-      tween.kill()
-    }
-  }, [expanded, isMobile])
+  // Desktop width animates in CSS (transition on .nav-rail width); labels stay mounted and fade,
+  // so nothing snaps. Reduced motion zeroes the durations through the design tokens.
 
   // Drawer: slide in with GSAP, close on Escape, return focus to the trigger
   useEffect(() => {
@@ -109,11 +97,9 @@ export const NavRail: React.FC = () => {
           role="group"
           aria-label={group.label}
         >
-          {showLabels ? (
-            <div id={`nav-group-${groupIndex}`} className="nav-group-label">{group.label}</div>
-          ) : (
-            <div id={`nav-group-${groupIndex}`} className="nav-group-divider" aria-hidden="true" />
-          )}
+          <div id={`nav-group-${groupIndex}`} className="nav-group-label" aria-hidden={!showLabels}>
+            {group.label}
+          </div>
           {group.routes.map((route) => {
             const Icon = route.icon
             return (
@@ -121,13 +107,13 @@ export const NavRail: React.FC = () => {
                 key={route.to}
                 to={route.to}
                 end={route.end}
-                className={({ isActive }) => `nav-item ${isActive ? 'active' : ''} ${showLabels ? 'is-labelled' : ''}`}
+                className={({ isActive }) => `nav-item is-labelled ${isActive ? 'active' : ''}`}
                 title={route.label}
                 aria-label={route.label}
                 onClick={onNavigate}
               >
                 <Icon size={18} aria-hidden="true" />
-                {showLabels && <span className="nav-item-label">{route.label}</span>}
+                <span className="nav-item-label" aria-hidden={!showLabels}>{route.label}</span>
               </NavLink>
             )
           })}
@@ -157,12 +143,12 @@ export const NavRail: React.FC = () => {
         {drawerOpen && (
           <aside id="nav-drawer" className="nav-drawer" aria-label="Primary Navigation" ref={drawerRef}>
             <div className="nav-brand nav-brand-row">
-              <span className="brand-mark" aria-hidden="true">A</span>
-              <span className="nav-brand-name">Navigation</span>
+              <Link to="/" className="nav-home" aria-label="Akesis home"><Logo size={18} /></Link>
               <button type="button" className="btn btn-sm btn-icon nav-close" onClick={closeDrawer} aria-label="Close navigation">
                 <X size={14} aria-hidden="true" />
               </button>
             </div>
+            <WorkspaceSwitcher />
             {renderLinks(true, closeDrawer)}
           </aside>
         )}
@@ -172,14 +158,15 @@ export const NavRail: React.FC = () => {
 
   return (
     <aside
-      ref={asideRef}
       className={`nav-rail ${expanded ? 'is-expanded' : 'is-collapsed'}`}
       aria-label="Primary Navigation"
       style={{ width: expanded ? EXPANDED_WIDTH : COLLAPSED_WIDTH }}
     >
       <div className="nav-brand nav-brand-row">
-        <span className="brand-mark" title="Akesis — CRLabs CI/CD Control Plane" aria-hidden="true">A</span>
+        <Link to="/" className="nav-home" aria-label="Akesis home"><Logo size={18} /></Link>
       </div>
+
+      <WorkspaceSwitcher collapsible />
 
       {renderLinks(expanded)}
 
@@ -192,7 +179,7 @@ export const NavRail: React.FC = () => {
         title={expanded ? 'Collapse sidebar' : 'Expand sidebar'}
       >
         {expanded ? <PanelLeftClose size={16} aria-hidden="true" /> : <PanelLeftOpen size={16} aria-hidden="true" />}
-        {expanded && <span>Collapse</span>}
+        <span className="nav-toggle-label">Collapse</span>
       </button>
     </aside>
   )

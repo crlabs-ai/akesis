@@ -20,7 +20,9 @@ import { MembersView } from '../components/Workspace/MembersView'
 import { SettingsView } from '../components/Workspace/SettingsView'
 import { OnboardingView } from '../components/Workspace/OnboardingView'
 import { ApprovalsView } from '../components/Workspace/ApprovalsView'
+import { RepositoriesView } from '../components/Workspace/RepositoriesView'
 import { APP_BASE } from '../lib/routes'
+import { applyTheme, readTheme } from '../lib/consoleTheme'
 import { refreshSession } from '../services/api'
 import { session } from '../services/session'
 
@@ -51,7 +53,19 @@ const RequireSession: React.FC<{ children: React.ReactNode }> = ({ children }) =
     return <Navigate to={`/login?return_to=${back}${reason}`} replace />
   }
   if (state.status === 'loading' || !state.workspace) {
-    return <div className="content-area" aria-busy="true" aria-label="Checking your session" />
+    return (
+      <div className="shell-skeleton" role="status" aria-busy="true" aria-label="Checking your session">
+        <div className="shell-skeleton-rail" />
+        <div className="shell-skeleton-main">
+          <span className="sk-bar" style={{ width: '18%' }} />
+          <span className="sk-bar" style={{ width: '32%', height: 26 }} />
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12 }}>
+            {[0, 1, 2, 3].map((i) => <span key={i} className="sk-bar sk-tile" />)}
+          </div>
+          <span className="sk-bar sk-tile" style={{ height: 240 }} />
+        </div>
+      </div>
+    )
   }
   return <>{children}</>
 }
@@ -62,6 +76,8 @@ export const Console: React.FC = () => {
 
   useEffect(() => {
     document.title = 'Akesis · Console'
+    applyTheme(readTheme())
+    return () => applyTheme(null)
   }, [])
 
   const handleManualRefresh = () => {
@@ -76,6 +92,15 @@ export const Console: React.FC = () => {
         <NavRail />
         <div className="main-wrapper">
           <Header onRefresh={handleManualRefresh} isRefreshing={isRefreshing} />
+          <p className="hold-strip" role="note">
+            <span className="hold-strip-dot" aria-hidden="true" />
+            <strong>Remediation held (ADR-0010).</strong>
+            <span className="hold-strip-detail">
+              Verified failures are recorded. Diagnosis, fix proposals, Docker validation, approval and pull
+              requests are disabled until repository provenance is independently verified. This is the policy
+              in force, not a live reading.
+            </span>
+          </p>
           <main className="content-area" key={refreshKey}>
             <PageTransition>
               <Routes>
@@ -87,6 +112,7 @@ export const Console: React.FC = () => {
                 <Route path="approvals" element={<ApprovalsView />} />
                 <Route path="health" element={<SystemHealthView />} />
                 <Route path="onboarding" element={<OnboardingView />} />
+                <Route path="repositories" element={<RepositoriesView />} />
                 <Route path="members" element={<MembersView />} />
                 <Route path="settings" element={<SettingsView />} />
                 <Route path="*" element={<Navigate to={APP_BASE} replace />} />

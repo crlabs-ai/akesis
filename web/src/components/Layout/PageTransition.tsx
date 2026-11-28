@@ -16,8 +16,8 @@ export const PageTransition: React.FC<{ children: React.ReactNode }> = ({ childr
     const ctx = gsap.context(() => {
       gsap.fromTo(
         el,
-        { opacity: 0, y: 6 },
-        { opacity: 1, y: 0, duration: 0.2, ease: 'power2.out', clearProps: 'opacity,transform' }
+        { opacity: 0, y: 10, filter: 'blur(4px)' },
+        { opacity: 1, y: 0, filter: 'blur(0px)', duration: 0.38, ease: 'power3.out', clearProps: 'opacity,transform,filter' }
       )
     }, el)
     return () => ctx.revert()

@@ -206,35 +206,71 @@
 }
 
 /* Footer */
+/* Glass so the particle field stays behind the footer instead of crossing its text. */
 .footer {
-  padding-block: var(--ak-space-12);
+  position: relative;
+  z-index: 1;
   border-top: 1px solid var(--ak-glass-border);
+  background: rgba(2, 6, 14, 0.72);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
 }
 
-.footerInner {
+.footerTop {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--ak-space-6) var(--ak-space-10);
+  gap: var(--ak-space-4) var(--ak-space-10);
+  padding-block: var(--ak-space-8) var(--ak-space-6);
 }
 
 .footerLinks {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--ak-space-5);
+  gap: var(--ak-space-2) var(--ak-space-6);
+  margin-right: auto;
   font-size: var(--ak-text-sm);
   color: var(--ak-text-secondary);
 }
 
-.footerLinks a:hover {
-  color: var(--ak-text);
+.footerSocial {
+  display: flex;
+  gap: var(--ak-space-2);
 }
 
-.footerNote {
-  width: 100%;
-  font-family: var(--ak-font-mono);
+.footerSocial a {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--ak-glass-border);
+  border-radius: 50%;
+  color: var(--ak-text-secondary);
+  transition: color var(--ak-duration-fast), border-color var(--ak-duration-fast);
+}
+
+.footerLinks a:hover,
+.footerSocial a:hover,
+.footerBottom a:hover { color: var(--ak-text); }
+
+.footerSocial a:hover { border-color: var(--ak-border-strong); }
+
+.footerBottom {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--ak-space-2) var(--ak-space-6);
+  padding-block: var(--ak-space-4) var(--ak-space-6);
+  border-top: 1px solid var(--ak-border);
   font-size: var(--ak-text-xs);
   color: var(--ak-text-muted);
+}
+
+.footerBottom a {
+  color: var(--ak-text-secondary);
+  text-decoration: underline;
+  text-decoration-color: var(--ak-border-strong);
+  text-underline-offset: 3px;
 }
 
 /* Code over the particle field reads as glass. */
