@@ -31,10 +31,13 @@ from src.packages.database.models import (
 )
 from src.packages.database.repositories import PipelineRepository
 from src.packages.database.session import get_db_session
-from src.packages.shared.auth_service import BINDING_COOKIE, SESSION_COOKIE
+from src.packages.shared.auth_service import BINDING_COOKIE, SESSION_COOKIE, CurrentUser
 from src.packages.shared.config import Settings, settings
 from src.packages.shared.models import PipelineRecord, PipelineStatus
-from src.packages.shared.workspace_service import workspace_approver_authorized
+from src.packages.shared.workspace_service import (
+    create_team_workspace,
+    workspace_approver_authorized,
+)
 from tests.support.tenancy import (
     CSRF,
     TEST_FERNET_KEY,
@@ -405,6 +408,54 @@ async def test_unlinked_or_unverified_incidents_belong_to_nobody(
         own = f"/v1/workspaces/{user.workspace_id}"
         assert (await client.get(f"{own}/incidents")).json() == []
         assert (await client.get(f"{own}/incidents/inc_orphan")).status_code == 404
+
+
+# Regression: the membership was sometimes inserted before its workspace (foreign key violation).
+async def test_create_team_workspace_persists_workspace_and_owner_in_one_transaction(
+    db: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = datetime.now(UTC)
+    async with db() as s:
+        owner = await seed_user(s, 9751, "team-creator")
+    actor = CurrentUser(owner.user_id, "ses_unused", 9751, "team-creator", None, None, now)
+    visible_before_commit: list[int] = []
+
+    async with db() as s:
+        real_commit = s.commit
+
+        async def commit() -> None:
+            async with db() as other:  # a second connection sees only committed rows
+                teams = select(func.count()).where(WorkspaceModel.kind == "team")
+                visible_before_commit.append((await other.execute(teams)).scalar_one())
+            await real_commit()
+
+        monkeypatch.setattr(s, "commit", commit)
+        created = await create_team_workspace(s, actor, "CR Labs AI")
+
+    assert visible_before_commit == [0]  # one commit, and nothing was committed before it
+    async with db() as s:
+        workspace = await s.get(WorkspaceModel, created.workspace_id)
+        memberships = (
+            await s.execute(
+                select(
+                    WorkspaceMembershipModel.workspace_id,
+                    WorkspaceMembershipModel.user_id,
+                    WorkspaceMembershipModel.role,
+                ).where(WorkspaceMembershipModel.user_id == owner.user_id)
+            )
+        ).all()
+    assert workspace is not None
+    assert (workspace.kind, workspace.name, workspace.created_by, workspace.personal_owner_id) == (
+        "team",
+        "CR Labs AI",
+        owner.user_id,
+        None,
+    )
+    assert workspace.slug == created.slug and created.slug.startswith("cr-labs-ai-")
+    assert {tuple(row) for row in memberships} == {
+        (owner.workspace_id, owner.user_id, "owner"),  # the personal workspace is untouched
+        (created.workspace_id, owner.user_id, "owner"),
+    }
 
 
 async def test_revoked_member_loses_access_on_the_next_request(
