@@ -110,7 +110,11 @@ test.describe('landing page', () => {
     // Every tab is fully on screen, its label is not clipped, and on touch screens it is a 44px target.
     for (const tab of await tabs.all()) await expect(tab).toBeInViewport({ ratio: 1 })
     for (const tab of await tabs.all()) expect(await tab.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
-    if (isMobile) for (const tab of await tabs.all()) expect((await tab.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    // The CSS height is exactly 44px; layout can report it as 43.99997, so allow that rounding only.
+    if (isMobile) for (const tab of await tabs.all()) {
+      await expect(tab).toHaveCSS('height', '44px')
+      expect((await tab.boundingBox())!.height).toBeGreaterThanOrEqual(43.99)
+    }
     await expectNoHorizontalScroll(page)
 
     // Touch or click selects; the active tab is marked and shows its panel.
