@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, ChevronLeft, ChevronRight, Copy, Info, RefreshCw, Search, X } from 'lucide-react'
 import { ApiError, apiClient } from '../../services/api'
-import { useWorkspaceReload } from '../../hooks/useWorkspaceReload'
 import type { WebhookDelivery, WebhookDeliveryPage } from '../../types/api'
 import { ApiErrorPanel } from '../Common/ApiErrorPanel'
 import { Drawer } from '../Common/Drawer'
+import { PerWorkspace } from '../Common/PerWorkspace'
 import { describeNextRetry, formatTime } from '../../lib/deliveryFormat'
 import { describeFailureCode } from '../../lib/failureText'
 import { formatExact, formatRelative } from '../../lib/time'
@@ -97,7 +97,7 @@ const CopyText: React.FC<{ value: string; label: string }> = ({ value, label }) 
   )
 }
 
-export const WebhookDeliveriesView: React.FC = () => {
+const Deliveries: React.FC = () => {
   const [filterId, setFilterId] = useState<FilterOption['id']>('all')
   const [query, setQuery] = useState<string>('')
   // cursors[i] is the cursor that fetches page i. cursors[0] is null (the first page).
@@ -154,8 +154,6 @@ export const WebhookDeliveriesView: React.FC = () => {
   useEffect(() => {
     reloadRequested()
   }, [reloadRequested])
-
-  useWorkspaceReload(reloadRequested)
 
   // Navigation is relative to the page on screen, not the page last requested, so a failed
   // navigation cannot make the next click skip a page.
@@ -401,6 +399,12 @@ export const WebhookDeliveriesView: React.FC = () => {
     </div>
   )
 }
+
+export const WebhookDeliveriesView: React.FC = () => (
+  <PerWorkspace>
+    <Deliveries />
+  </PerWorkspace>
+)
 
 const DeliveryDetail: React.FC<{ delivery: WebhookDelivery; now: number }> = ({ delivery, now }) => {
   const meaning = describeFailureCode(delivery.failure_code)

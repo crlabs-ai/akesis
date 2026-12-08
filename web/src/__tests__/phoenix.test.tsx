@@ -113,7 +113,13 @@ describe('Webhook deliveries workspace', () => {
 })
 
 describe('Command center honesty', () => {
-  beforeEach(() => vi.restoreAllMocks())
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    vi.spyOn(apiClient, 'getInstallations').mockResolvedValue([
+      { installation_id: 7, account_login: 'crlabs', account_type: 'Organization' },
+    ])
+    vi.spyOn(apiClient, 'getRepositories').mockResolvedValue([])
+  })
 
   it('reports the worker as not reported and the database as not checked', async () => {
     vi.spyOn(apiClient, 'getLiveness').mockResolvedValue({ status: 'ok' })
@@ -127,8 +133,9 @@ describe('Command center honesty', () => {
       </MemoryRouter>
     )
     await waitFor(() => expect(screen.getByText('Responding')).toBeInTheDocument())
-    expect(screen.getByText('Not reported: the API has no worker status')).toBeInTheDocument()
-    expect(screen.getByText('Not checked by any endpoint')).toBeInTheDocument()
+    // Worker, database, executor, GitHub and Slack have no status endpoint.
+    expect(screen.getAllByText('Not reported by the API')).toHaveLength(5)
+    expect(screen.getByText(/it does not query the database/)).toBeInTheDocument()
   })
 
   it('shows the API process as unreachable when liveness fails, without hiding other sources', async () => {
@@ -143,7 +150,7 @@ describe('Command center honesty', () => {
       </MemoryRouter>
     )
     await waitFor(() => expect(screen.getByText('Unreachable')).toBeInTheDocument())
-    expect(screen.getByText('crlabs/backend-service')).toBeInTheDocument()
+    expect(screen.getAllByText('crlabs/backend-service').length).toBeGreaterThan(0)
     await act(async () => {})
   })
 })

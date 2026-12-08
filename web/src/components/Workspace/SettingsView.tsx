@@ -1,7 +1,11 @@
 import React, { useState, useSyncExternalStore } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { Moon, Sun } from 'lucide-react'
+import { useMounted } from '../../hooks/useWorkspaceChanges'
+import { readTheme, saveTheme, type ConsoleTheme } from '../../lib/consoleTheme'
 import { apiClient, refreshSession } from '../../services/api'
 import { session } from '../../services/session'
+import type { WorkspaceSummary } from '../../types/api'
 import { ApiErrorPanel } from '../Common/ApiErrorPanel'
 import { InstallationsSection } from './InstallationsSection'
 import { actionMessage, useWorkspaceData } from './useAsync'
@@ -13,13 +17,13 @@ const loadRepositories = () => apiClient.getRepositories()
 export const SettingsView: React.FC = () => {
   const state = useSyncExternalStore(session.subscribe, session.getState, session.getState)
   const navigate = useNavigate()
-  const repositories = useWorkspaceData(loadRepositories)
+  // Account-wide state only: it survives a workspace switch.
   const [message, setMessage] = useState<string | null>(null)
   const [teamName, setTeamName] = useState('')
-  const [rename, setRename] = useState('')
+  const [theme, setTheme] = useState<ConsoleTheme>(readTheme)
+  const mounted = useMounted()
   const { me, workspace } = state
   if (!me || !workspace) return null
-  const owner = workspace.role === 'owner'
 
   const act = async (action: () => Promise<unknown>) => {
     setMessage(null)
@@ -35,6 +39,25 @@ export const SettingsView: React.FC = () => {
       await (everywhere ? apiClient.signOutEverywhere() : apiClient.signOut())
       session.signedOut(null)
       navigate('/login', { replace: true })
+    })
+
+  const createTeam = () =>
+    act(async () => {
+      // Open the new workspace only if the user is still here: not switched to another workspace
+      // (even and back) and not gone to another page while it was created.
+      const startedIn = session.workspaceId()
+      let switched = false
+      const unsubscribe = session.subscribe(() => {
+        switched ||= session.workspaceId() !== startedIn
+      })
+      try {
+        const created = await apiClient.createWorkspace(teamName)
+        setTeamName('')
+        await refreshSession() // the new team appears in the switcher either way
+        if (mounted.current && !switched) session.selectWorkspace(created.workspace_id)
+      } finally {
+        unsubscribe()
+      }
     })
 
   return (
@@ -73,6 +96,30 @@ export const SettingsView: React.FC = () => {
         </div>
       </section>
 
+      <section className={styles.section} aria-labelledby="appearance-title">
+        <h2 id="appearance-title" className={styles.sectionTitle}>
+          Appearance
+        </h2>
+        <div className="theme-switch" role="radiogroup" aria-labelledby="appearance-title">
+          {([['dark', 'Dark', Moon], ['light', 'Light', Sun]] as const).map(([value, label, Icon]) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={theme === value}
+              onClick={() => {
+                setTheme(value)
+                saveTheme(value)
+              }}
+            >
+              <Icon size={14} aria-hidden="true" />
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className={styles.note}>Saved in this browser only.</p>
+      </section>
+
       <section className={styles.section} aria-labelledby="workspace-title">
         <h2 id="workspace-title" className={styles.sectionTitle}>
           Workspace
@@ -80,53 +127,12 @@ export const SettingsView: React.FC = () => {
         <p className={styles.note}>
           {workspace.kind === 'personal' ? 'Personal workspace' : 'Team workspace'} · <span className="mono">{workspace.slug}</span> · your role: {workspace.role}
         </p>
-        {workspace.kind === 'team' && owner && (
-          <form
-            className={styles.form}
-            onSubmit={(event) => {
-              event.preventDefault()
-              void act(async () => {
-                await apiClient.renameWorkspace(rename)
-                setRename('')
-                await refreshSession()
-              })
-            }}
-          >
-            <label className={styles.label}>
-              New name
-              <input className="input-text" value={rename} onChange={(e) => setRename(e.target.value)} required minLength={2} maxLength={100} />
-            </label>
-            <button type="submit" className="btn">
-              Rename
-            </button>
-          </form>
-        )}
-        {workspace.kind === 'team' && (
-          <div className={styles.row}>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() =>
-                void act(async () => {
-                  await apiClient.leaveWorkspace()
-                  await refreshSession()
-                })
-              }
-            >
-              Leave workspace
-            </button>
-          </div>
-        )}
+        <WorkspaceActions key={workspace.workspace_id} workspace={workspace} />
         <form
           className={styles.form}
           onSubmit={(event) => {
             event.preventDefault()
-            void act(async () => {
-              const created = await apiClient.createWorkspace(teamName)
-              setTeamName('')
-              await refreshSession()
-              session.selectWorkspace(created.workspace_id)
-            })
+            void createTeam()
           }}
         >
           <label className={styles.label}>
@@ -139,6 +145,80 @@ export const SettingsView: React.FC = () => {
         </form>
       </section>
 
+      <WorkspaceConnections key={workspace.workspace_id} />
+    </div>
+  )
+}
+
+/**
+ * Rename and leave act on the selected workspace. Keyed by workspace, so the typed name, the error
+ * and late responses never carry over to another one.
+ */
+const WorkspaceActions: React.FC<{ workspace: WorkspaceSummary }> = ({ workspace }) => {
+  const [message, setMessage] = useState<string | null>(null)
+  const [rename, setRename] = useState('')
+  if (workspace.kind !== 'team') return null
+
+  const act = async (action: () => Promise<unknown>) => {
+    setMessage(null)
+    try {
+      await action()
+    } catch (reason) {
+      setMessage(actionMessage(reason))
+    }
+  }
+
+  return (
+    <>
+      {message && (
+        <p className={styles.message} role="alert">
+          {message}
+        </p>
+      )}
+      {workspace.role === 'owner' && (
+        <form
+          className={styles.form}
+          onSubmit={(event) => {
+            event.preventDefault()
+            void act(async () => {
+              await apiClient.renameWorkspace(rename)
+              setRename('')
+              await refreshSession()
+            })
+          }}
+        >
+          <label className={styles.label}>
+            New name
+            <input className="input-text" value={rename} onChange={(e) => setRename(e.target.value)} required minLength={2} maxLength={100} />
+          </label>
+          <button type="submit" className="btn">
+            Rename
+          </button>
+        </form>
+      )}
+      <div className={styles.row}>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={() =>
+            void act(async () => {
+              await apiClient.leaveWorkspace()
+              await refreshSession()
+            })
+          }
+        >
+          Leave workspace
+        </button>
+      </div>
+    </>
+  )
+}
+
+/** The selected workspace's installations and repositories. Keyed by workspace, like the above. */
+const WorkspaceConnections: React.FC = () => {
+  const repositories = useWorkspaceData(loadRepositories)
+  return (
+    <>
       <InstallationsSection onChange={repositories.reload} />
 
       <section className={styles.section} aria-labelledby="repos-title">
@@ -170,6 +250,6 @@ export const SettingsView: React.FC = () => {
           </table>
         )}
       </section>
-    </div>
+    </>
   )
 }

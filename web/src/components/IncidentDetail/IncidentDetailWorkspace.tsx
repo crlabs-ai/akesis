@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { apiClient, ApiError } from '../../services/api'
-import { useWorkspaceReload } from '../../hooks/useWorkspaceReload'
+import { session } from '../../services/session'
 import type { IncidentDetail } from '../../types/api'
 import { UnifiedDiffViewer } from './UnifiedDiffViewer'
 import { DockedTerminal } from './DockedTerminal'
@@ -20,7 +20,18 @@ import {
 } from 'lucide-react'
 import { appPath } from '../../lib/routes'
 
+/**
+ * Keyed by workspace and incident: switching either one drops what is on screen at once, and a late
+ * response for the previous one has nowhere to land. The backend answers 404 for an incident that
+ * is not the selected workspace's.
+ */
 export const IncidentDetailWorkspace: React.FC = () => {
+  const { incidentId } = useParams<{ incidentId: string }>()
+  const workspaceId = useSyncExternalStore(session.subscribe, session.workspaceId, session.workspaceId)
+  return <IncidentPage key={`${workspaceId}/${incidentId}`} />
+}
+
+const IncidentPage: React.FC = () => {
   const { incidentId } = useParams<{ incidentId: string }>()
   const [incident, setIncident] = useState<IncidentDetail | null>(null)
   const [isLoading, setIsLoading] = useState<boolean>(true)
@@ -48,8 +59,6 @@ export const IncidentDetailWorkspace: React.FC = () => {
       setIsLoading(false)
     }
   }
-
-  useWorkspaceReload(() => void loadIncident())
 
   useEffect(() => {
     loadIncident()

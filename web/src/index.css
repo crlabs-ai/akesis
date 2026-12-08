@@ -1,44 +1,51 @@
 :root {
-  /* Minimalist IDE-Inspired Color System */
-  /* True black base for OLED panels. Surfaces lift in small steps so layers stay distinct without glow. */
-  --bg-app: #000000;
-  --bg-sidebar: #040507;
-  --bg-workspace: #040507;
-  --bg-raised: #0a0c0f;
-  --bg-input: #020304;
-  --bg-badge: #0f1217;
+  /*
+   * Console theme bridge (Phase 3A). The console's legacy variables now resolve to the Akesis
+   * design tokens (design/tokens.css), so every console view shares the landing page's identity:
+   * graphite surfaces, white/grey type, Geist. Colour carries status only: green success,
+   * red failure, amber pending/held/blocked. Blue is reserved for links and focus.
+   */
+  --bg-app: #05070b;
+  --bg-sidebar: #070a0f;
+  --bg-workspace: #080b11;
+  --bg-raised: #0b0f16;
+  --bg-input: #06080c;
+  --bg-badge: #0f141c;
+  --header-bg: rgba(5, 7, 11, 0.78);
+  --picker-bg: rgba(11, 15, 22, 0.96);
+  --glow: rgba(61, 155, 255, 0.05);
 
-  --border-subtle: #14181d;
-  --border-default: #20262d;
-  --border-focus: #8b8cf6;
+  --border-subtle: rgba(160, 180, 215, 0.05);
+  --border-default: rgba(160, 180, 215, 0.09);
+  --border-focus: var(--ak-focus);
 
-  --text-primary: #e5e7eb;
-  --text-secondary: #9299a2;
-  --text-muted: #808a96; /* 5.7:1 on app surface; was 4.0:1 (fails AA for small text) */
-  --text-link: #7aa7d9;
+  --text-primary: var(--ak-text);
+  --text-secondary: var(--ak-text-secondary);
+  --text-muted: var(--ak-text-muted);
+  --text-link: var(--ak-ice);
 
-  --status-success: #3fb950;
-  --status-success-bg: rgba(63, 185, 80, 0.08);
-  --status-success-border: rgba(63, 185, 80, 0.22);
+  --status-success: var(--ak-success);
+  --status-success-bg: var(--ak-success-soft);
+  --status-success-border: rgba(111, 207, 151, 0.24);
 
-  --status-warning: #d29922;
-  --status-warning-bg: rgba(210, 153, 34, 0.08);
-  --status-warning-border: rgba(210, 153, 34, 0.22);
+  --status-warning: var(--ak-ice);
+  --status-warning-bg: rgba(159, 210, 255, 0.07);
+  --status-warning-border: rgba(159, 210, 255, 0.22);
 
-  --status-danger: #f85149;
-  --status-danger-bg: rgba(248, 81, 73, 0.08);
-  --status-danger-border: rgba(248, 81, 73, 0.22);
+  --status-danger: var(--ak-danger);
+  --status-danger-bg: var(--ak-danger-soft);
+  --status-danger-border: rgba(240, 113, 103, 0.24);
 
-  --status-info: #58a6ff;
-  --status-info-bg: rgba(88, 166, 255, 0.08);
-  --status-info-border: rgba(88, 166, 255, 0.22);
+  --status-info: var(--ak-info);
+  --status-info-bg: var(--ak-info-soft);
+  --status-info-border: rgba(154, 180, 216, 0.24);
 
-  --diff-add-bg: rgba(46, 160, 67, 0.1);
-  --diff-add-text: #3fb950;
-  --diff-del-bg: rgba(248, 81, 73, 0.1);
-  --diff-del-text: #f85149;
-  --diff-hunk-bg: rgba(88, 166, 255, 0.06);
-  --diff-hunk-text: #79c0ff;
+  --diff-add-bg: rgba(111, 207, 151, 0.09);
+  --diff-add-text: var(--ak-success);
+  --diff-del-bg: rgba(240, 113, 103, 0.09);
+  --diff-del-text: var(--ak-danger);
+  --diff-hunk-bg: rgba(159, 210, 255, 0.05);
+  --diff-hunk-text: var(--ak-ice);
 
   /* Typography scale: 12px is the smallest text anywhere; body is 14px. */
   --text-2xs: 0.75rem;     /* 12px: labels, table headers, metadata */
@@ -56,21 +63,21 @@
   --radius-lg: 10px;
   --radius-pill: 999px;
 
-  /* Accent: indigo for active state and focus. Status colours keep their meaning. */
-  --accent: #8b8cf6;
-  --accent-bg: rgba(139, 140, 246, 0.1);
-  --accent-border: rgba(139, 140, 246, 0.35);
+  /* Accent: white for the active state (monochrome identity); focus uses --ak-focus. */
+  --accent: var(--ak-ice);
+  --accent-bg: rgba(159, 210, 255, 0.06);
+  --accent-border: rgba(159, 210, 255, 0.2);
 
   /* Elevation: floating surfaces only */
-  --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --shadow-float: var(--ak-shadow-overlay);
 
   /* Motion: one curve, two durations. Reduced motion removes both (see below). */
-  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --dur-fast: 120ms;
-  --dur-base: 200ms;
+  --ease-out: var(--ak-ease-out);
+  --dur-fast: var(--ak-duration-fast);
+  --dur-base: var(--ak-duration-base);
 
-  --font-sans: 'Inter', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  --font-sans: var(--ak-font-sans);
+  --font-mono: var(--ak-font-mono);
 
   font-family: var(--font-sans);
   line-height: 1.45;
@@ -164,7 +171,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-size: var(--text-2xs);
   font-weight: 700;
   color: var(--text-muted);
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.05em;
 }
 
@@ -273,7 +280,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-weight: 600;
   padding: 6px 10px;
   border-bottom: 1px solid var(--border-default);
-  text-transform: uppercase;
+  text-transform: none;
   font-size: var(--text-2xs);
   letter-spacing: 0.04em;
   white-space: nowrap;
@@ -295,7 +302,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 
 .data-table tbody tr.row-selected {
-  background-color: rgba(88, 166, 255, 0.06);
+  background-color: rgba(255, 255, 255, 0.06);
   border-left: 2px solid var(--text-link);
 }
 
@@ -438,7 +445,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .status-strip-label {
   color: var(--text-muted);
   font-weight: 500;
-  text-transform: uppercase;
+  text-transform: none;
   font-size: var(--text-2xs);
   letter-spacing: 0.04em;
 }
@@ -874,7 +881,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 .stage-node-selected {
   border-color: var(--text-link) !important;
-  background-color: rgba(88, 166, 255, 0.04);
+  background-color: rgba(255, 255, 255, 0.04);
 }
 
 .stage-node-neutral {
@@ -1021,7 +1028,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 
 .diff-line-hunk {
-  background-color: rgba(88, 166, 255, 0.05);
+  background-color: rgba(255, 255, 255, 0.05);
   color: var(--text-secondary);
   padding-top: 2px;
   padding-bottom: 2px;
@@ -1894,7 +1901,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 
 .pl-table tbody tr.is-selected {
-  background-color: rgba(88, 166, 255, 0.06);
+  background-color: rgba(255, 255, 255, 0.06);
   box-shadow: inset 2px 0 0 var(--text-link);
 }
 
@@ -2154,7 +2161,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 
 .in-row:focus-within {
-  background-color: rgba(88, 166, 255, 0.04);
+  background-color: rgba(255, 255, 255, 0.04);
 }
 
 .in-cell-id {
@@ -2295,7 +2302,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   padding: 12px 8px;
   overflow: hidden;
   border-right: 1px solid var(--border-default);
-  background-color: rgba(13, 16, 19, 0.92);
+  background-color: var(--bg-sidebar);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
   z-index: 100;
@@ -2374,7 +2381,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 
 .nav-item.active {
-  background-color: rgba(122, 167, 217, 0.08);
+  background-color: var(--accent-bg);
   color: var(--text-primary);
 }
 
@@ -2386,11 +2393,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   bottom: 8px;
   width: 2px;
   border-radius: var(--radius-sm);
-  background-color: var(--text-link);
+  background-color: var(--text-primary);
 }
 
 .nav-item.active svg {
-  color: var(--text-link);
+  color: var(--text-primary);
 }
 
 .nav-item:focus-visible,
@@ -2455,7 +2462,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .app-header {
   height: 44px;
   padding: 0 20px;
-  background-color: rgba(13, 16, 19, 0.92);
+  background-color: var(--bg-sidebar);
   border-bottom: 1px solid var(--border-default);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
@@ -2506,7 +2513,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   gap: 6px;
   padding: 12px 10px;
   border-right: 1px solid var(--border-default);
-  background-color: rgba(13, 16, 19, 0.96);
+  background-color: var(--bg-sidebar);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
   z-index: 301;
@@ -2774,7 +2781,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   color: var(--text-muted);
   font-weight: 500;
   font-size: var(--text-2xs);
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.04em;
 }
 
@@ -2934,7 +2941,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .summary-label {
   font-size: var(--text-2xs);
   color: var(--text-muted);
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.06em;
 }
 
@@ -3119,7 +3126,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .detail-row dt {
   color: var(--text-muted);
   font-size: var(--text-2xs);
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.05em;
   padding-top: 2px;
 }
@@ -3206,7 +3213,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .ov-status-item dt {
   font-size: var(--text-2xs);
   color: var(--text-muted);
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.06em;
 }
 
@@ -3332,7 +3339,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   padding: 6px 12px 4px;
   font-size: var(--text-2xs);
   color: var(--text-muted);
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.08em;
   white-space: nowrap;
   overflow: hidden;
@@ -3520,4 +3527,369 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
+}
+
+/* Phase 3A shell: logo row and collapsed rail */
+.nav-rail.is-collapsed .nav-brand-row {
+  justify-content: center;
+  padding: 0;
+}
+.nav-brand-row {
+  height: 40px;
+}
+.breadcrumb-workspace {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+.account-link {
+  text-decoration: none;
+}
+.account-link:hover {
+  text-decoration: none;
+  border-color: var(--ak-border-strong);
+}
+.hold-strip {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  padding: 7px 24px;
+  border-bottom: 1px solid var(--status-warning-border);
+  background: var(--status-warning-bg);
+  color: var(--text-secondary);
+  font-size: var(--text-2xs);
+  line-height: 1.5;
+}
+.hold-strip strong {
+  color: var(--status-warning);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.hold-strip-dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--status-warning);
+  transform: translateY(-1px);
+}
+@media (max-width: 640px) {
+  .hold-strip {
+    padding: 7px 16px;
+  }
+  .hold-strip-detail {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Smooth rail collapse (Phase 3A): width animates; labels stay mounted, fade and clip, and icons
+   keep a fixed position so nothing jumps. Reduced motion zeroes --dur-* via the design tokens. */
+.nav-rail {
+  transition: width 240ms var(--ease-out);
+  will-change: width;
+}
+.nav-rail .nav-item,
+.nav-rail .nav-item:not(.is-labelled) {
+  justify-content: flex-start;
+  padding: 0 11px;
+}
+.nav-rail .nav-item-label,
+.nav-rail .nav-group-label,
+.nav-rail .nav-toggle-label,
+.nav-brand-row > .nav-home > span > span:last-child {
+  transition: opacity 180ms var(--ease-out);
+}
+.nav-rail.is-collapsed .nav-item-label,
+.nav-rail.is-collapsed .nav-group-label,
+.nav-rail.is-collapsed .nav-toggle-label,
+.nav-rail.is-collapsed .nav-brand-row > .nav-home > span > span:last-child {
+  opacity: 0;
+}
+.nav-rail.is-collapsed .nav-brand-row {
+  justify-content: flex-start;
+  padding: 0 7px;
+}
+.nav-rail .nav-toggle,
+.nav-rail.is-collapsed .nav-toggle {
+  justify-content: flex-start;
+  padding: 0 11px;
+  white-space: nowrap;
+}
+.nav-rail.is-collapsed .nav-group-label {
+  border-bottom: 1px solid var(--border-subtle);
+  color: transparent;
+  opacity: 1;
+  height: 1px;
+  padding: 0;
+  margin: 12px 11px 8px;
+}
+.nav-group-label {
+  transition: opacity 180ms var(--ease-out), margin 240ms var(--ease-out), padding 240ms var(--ease-out),
+    height 240ms var(--ease-out);
+  height: 26px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-rail,
+  .nav-rail .nav-item-label,
+  .nav-group-label {
+    transition: none;
+  }
+}
+.nav-rail .nav-item {
+  overflow: hidden;
+}
+.nav-rail .nav-item svg,
+.nav-rail .nav-toggle svg,
+.nav-brand-row svg {
+  flex-shrink: 0;
+}
+
+/* ── Landing alignment: blue-tinted glass, ice accents, quiet notices, smooth shell ───────── */
+
+/* One soft blue wash behind the workspace, as under the landing hero. */
+.main-wrapper {
+  background:
+    radial-gradient(1000px 420px at 50% -200px, var(--glow), transparent 70%),
+    var(--bg-app);
+}
+
+.app-header {
+  height: 48px;
+  background: var(--header-bg);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+/* Header stays pinned while the page scrolls. */
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 90;
+}
+
+.nav-home {
+  display: inline-flex;
+  color: inherit;
+  border-radius: var(--radius-md);
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.nav-home:hover {
+  text-decoration: none;
+  opacity: 0.8;
+}
+
+/* Content stays centred whether the rail is open or collapsed. */
+.page-transition > * {
+  margin-inline: auto;
+}
+
+/* Remediation hold: a quiet line, not a warning stamp. */
+.hold-strip {
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-muted);
+}
+.hold-strip strong {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+.hold-strip-dot {
+  background: var(--ak-ice);
+  box-shadow: 0 0 8px var(--ak-ice);
+}
+
+/* Skeletons shimmer in the site's blue, not grey. */
+.sk-bar {
+  background-color: rgba(159, 210, 255, 0.05);
+  background-image: linear-gradient(90deg, transparent 30%, rgba(159, 210, 255, 0.1) 50%, transparent 70%);
+  background-size: 220% 100%;
+  animation-duration: 1.6s;
+}
+
+/* Shell placeholder while the session is checked: the real layout, not a black screen. */
+.shell-skeleton {
+  display: flex;
+  min-height: 100vh;
+  background:
+    radial-gradient(1000px 420px at 60% -200px, var(--glow), transparent 70%),
+    var(--bg-app);
+}
+.shell-skeleton-rail {
+  width: 56px;
+  border-right: 1px solid var(--border-default);
+  background: var(--bg-sidebar);
+}
+.shell-skeleton-main {
+  flex: 1;
+  display: grid;
+  align-content: start;
+  gap: 18px;
+  padding: 72px 28px 32px;
+  max-width: 1320px;
+  margin-inline: auto;
+}
+.shell-skeleton-main .sk-bar { height: 14px; }
+.shell-skeleton-main .sk-tile { height: 88px; border-radius: var(--radius-lg); }
+
+/* Native selects, styled where the browser allows (customizable select); others keep the
+   themed closed state. */
+select {
+  color-scheme: dark;
+}
+@supports (appearance: base-select) {
+  /* :root lifts specificity over view-level `appearance: none` class rules. */
+  :root select,
+  :root select::picker(select) {
+    appearance: base-select;
+  }
+  :root select {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    padding-right: 10px;
+    white-space: nowrap;
+  }
+  select::picker-icon {
+    margin-left: auto;
+  }
+  select::picker(select) {
+    margin-top: 4px;
+    padding: 4px;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-lg);
+    background: var(--picker-bg);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+    color: var(--text-primary);
+    opacity: 0;
+    transform: translateY(-4px);
+    transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out),
+      overlay var(--dur-base) allow-discrete, display var(--dur-base) allow-discrete;
+  }
+  select:open::picker(select) {
+    opacity: 1;
+    transform: none;
+  }
+  @starting-style {
+    select:open::picker(select) {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
+  select option {
+    padding: 7px 10px;
+    border-radius: var(--radius-md);
+    font-size: var(--text-xs);
+  }
+  select option:hover,
+  select option:focus-visible {
+    outline: none;
+    background: rgba(159, 210, 255, 0.08);
+  }
+  select option:checked {
+    background: var(--accent-bg);
+    color: var(--ak-ice);
+  }
+  select option::checkmark {
+    order: 1;
+    margin-left: auto;
+    color: var(--ak-ice);
+  }
+  select::picker-icon {
+    color: var(--text-muted);
+    transition: rotate var(--dur-base) var(--ease-out);
+  }
+  select:open::picker-icon {
+    rotate: 180deg;
+  }
+}
+
+/* ── Light theme (Settings > Appearance). Code, log and diff panes stay dark on purpose. ─── */
+:root[data-console-theme='light'] {
+  color-scheme: light;
+
+  --ak-text: #0d1320;
+  --ak-text-secondary: #475467;
+  --ak-text-muted: #667085;
+  --ak-border: rgba(15, 23, 42, 0.1);
+  --ak-border-strong: rgba(15, 23, 42, 0.18);
+  --ak-bg: #f5f6f8;
+  --ak-bg-raised: #ffffff;
+  --ak-bg-overlay: #ffffff;
+  --ak-bg-hover: #eef1f5;
+  --ak-bg-inset: #f0f2f5;
+  --ak-ice: #1f6feb;
+  --ak-success: #1a7f37;
+  --ak-danger: #cf222e;
+  --ak-info: #57606a;
+  --ak-focus: #1f6feb;
+
+  --bg-app: #f5f6f8;
+  --bg-sidebar: #fbfbfc;
+  --bg-workspace: #ffffff;
+  --bg-raised: #ffffff;
+  --bg-input: #ffffff;
+  --bg-badge: #eef1f5;
+  --header-bg: rgba(251, 251, 252, 0.85);
+  --picker-bg: rgba(255, 255, 255, 0.98);
+  --glow: rgba(31, 111, 235, 0.06);
+  --border-subtle: rgba(15, 23, 42, 0.06);
+  --border-default: rgba(15, 23, 42, 0.1);
+  --text-link: #1f6feb;
+  --accent: #1f6feb;
+  --accent-bg: rgba(31, 111, 235, 0.07);
+  --accent-border: rgba(31, 111, 235, 0.3);
+  --status-warning: #1f6feb;
+  --status-warning-bg: rgba(31, 111, 235, 0.06);
+  --status-warning-border: rgba(31, 111, 235, 0.22);
+  --status-success-border: rgba(26, 127, 55, 0.25);
+  --status-danger-border: rgba(207, 34, 46, 0.25);
+  --status-info-border: rgba(87, 96, 106, 0.25);
+}
+:root[data-console-theme='light'] body {
+  background: var(--bg-app);
+}
+:root[data-console-theme='light'] .sk-bar {
+  background-color: rgba(15, 23, 42, 0.05);
+  background-image: linear-gradient(90deg, transparent 30%, rgba(15, 23, 42, 0.06) 50%, transparent 70%);
+}
+:root[data-console-theme='light'] select::picker(select) {
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.14);
+}
+
+/* Appearance switch in Settings. */
+.theme-switch {
+  display: inline-flex;
+  justify-self: start;
+  align-self: start;
+  width: max-content;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background: var(--bg-input);
+}
+.theme-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.theme-switch button[aria-checked='true'] {
+  background: var(--accent-bg);
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--accent-border);
 }

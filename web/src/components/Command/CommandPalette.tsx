@@ -33,7 +33,7 @@ export const CommandPalette: React.FC = () => {
   const titleId = useId()
 
   // Label matches rank above matches that only hit a group name or keyword, so "health" puts
-  // System Health first rather than Deliveries (which sits in the "Delivery & health" group).
+  // System Health first rather than Deliveries (which sits in the "Signals" group).
   const results = useMemo(() => {
     const needle = query.trim().toLowerCase()
     const filtered = ALL_ROUTES.filter((route) => matches(route, needle))

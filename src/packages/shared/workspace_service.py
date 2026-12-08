@@ -111,6 +111,7 @@ async def create_team_workspace(
         updated_at=now,
     )
     db.add(workspace)
+    await db.flush()
     db.add(
         WorkspaceMembershipModel(
             workspace_id=workspace.workspace_id,

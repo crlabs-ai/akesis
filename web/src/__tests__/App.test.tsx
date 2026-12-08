@@ -38,6 +38,10 @@ describe('top-level routing', () => {
     vi.spyOn(apiClient, 'getReadiness').mockResolvedValue(mockReadinessResponse)
     vi.spyOn(apiClient, 'getIncidents').mockResolvedValue(mockIncidentSummaryList)
     vi.spyOn(apiClient, 'getPipelines').mockResolvedValue(mockPipelineSummaryList)
+    vi.spyOn(apiClient, 'getInstallations').mockResolvedValue([
+      { installation_id: 7, account_login: 'octo', account_type: 'User' },
+    ])
+    vi.spyOn(apiClient, 'getRepositories').mockResolvedValue([])
   })
 
   it('serves the public landing page at /', async () => {
@@ -50,12 +54,13 @@ describe('top-level routing', () => {
 
   it('serves the operator console under /app with its real navigation and data', async () => {
     renderAt('/app')
-    expect(await screen.findByText('AKESIS')).toBeInTheDocument()
+    expect(await screen.findByRole('combobox', { name: 'Workspace' })).toHaveValue('ws_1')
     for (const name of ['Overview', 'Incidents', 'Pipelines', 'System Health']) {
       expect(screen.getByRole('link', { name })).toHaveAttribute('href', expect.stringMatching(/^\/app/))
     }
     expect(screen.getByRole('button', { name: /refresh/i })).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByText('REPORTS READY')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('Ready · development')).toBeInTheDocument())
+    expect(screen.getByRole('note')).toHaveTextContent('Remediation held (ADR-0010)')
   })
 
   it('sends a signed-out visitor from the console to sign-in, keeping the destination', async () => {

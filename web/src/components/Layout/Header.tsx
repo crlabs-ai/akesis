@@ -1,9 +1,10 @@
-import React from 'react'
+import React, { useSyncExternalStore } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { RefreshCw, Search } from 'lucide-react'
 import { AccountMenu } from '../Account/AccountMenu'
 import { openCommandPalette } from '../../lib/paletteEvents'
-import { appPath } from '../../lib/routes'
+import { ALL_ROUTES, appPath } from '../../lib/routes'
+import { session } from '../../services/session'
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 
@@ -14,33 +15,19 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ onRefresh, isRefreshing = false }) => {
   const location = useLocation()
+  const { workspace } = useSyncExternalStore(session.subscribe, session.getState, session.getState)
   // Breadcrumbs are computed on the console-relative path; links get the /app prefix back.
   const pathname = location.pathname.replace(/^\/app(?=\/|$)/, '') || '/'
 
   const getBreadcrumbs = () => {
-    if (pathname === '/') {
-      return [{ label: 'Overview', to: '/' }]
-    }
     if (pathname.startsWith('/incidents/')) {
-      const incidentId = pathname.replace('/incidents/', '')
       return [
         { label: 'Incidents', to: '/incidents' },
-        { label: incidentId, to: pathname },
+        { label: pathname.replace('/incidents/', ''), to: pathname },
       ]
     }
-    if (pathname === '/incidents') {
-      return [{ label: 'Incidents', to: '/incidents' }]
-    }
-    if (pathname === '/pipelines') {
-      return [{ label: 'Pipelines', to: '/pipelines' }]
-    }
-    if (pathname === '/deliveries') {
-      return [{ label: 'Webhook deliveries', to: '/deliveries' }]
-    }
-    if (pathname === '/health') {
-      return [{ label: 'System Health', to: '/health' }]
-    }
-    return [{ label: 'Console', to: '/' }]
+    const route = ALL_ROUTES.find((r) => r.to === appPath(pathname))
+    return [{ label: route?.label ?? 'Console', to: route ? pathname : '/' }]
   }
 
   const breadcrumbs = getBreadcrumbs().map((crumb) => ({ ...crumb, to: appPath(crumb.to) }))
@@ -48,13 +35,13 @@ export const Header: React.FC<HeaderProps> = ({ onRefresh, isRefreshing = false 
   return (
     <header className="app-header">
       <div className="header-left">
-        <div className="header-title-group">
-          <span className="header-org">CRLabs</span>
-          <span className="header-title">AKESIS</span>
-        </div>
-
         <nav className="breadcrumbs" aria-label="Breadcrumbs">
-          <span className="breadcrumb-sep">/</span>
+          {workspace && (
+            <>
+              <span className="breadcrumb-workspace">{workspace.name}</span>
+              <span className="breadcrumb-sep">/</span>
+            </>
+          )}
           {breadcrumbs.map((crumb, idx) => (
             <React.Fragment key={crumb.to}>
               {idx > 0 && <span className="breadcrumb-sep">/</span>}
@@ -77,12 +64,11 @@ export const Header: React.FC<HeaderProps> = ({ onRefresh, isRefreshing = false 
           type="button"
           className="btn btn-sm palette-trigger"
           onClick={openCommandPalette}
-          aria-label="Jump to a page (command palette)"
           title={`Jump to a page (${isMac ? '⌘' : 'Ctrl'}K)`}
         >
           <Search size={13} aria-hidden="true" />
-          <span className="palette-trigger-label">Jump to…</span>
-          <kbd className="palette-kbd">{isMac ? '⌘' : 'Ctrl'} K</kbd>
+          <span className="palette-trigger-label">Jump to a page</span>
+          <kbd className="palette-kbd" aria-hidden="true">{isMac ? '⌘' : 'Ctrl'} K</kbd>
         </button>
         <AccountMenu />
         {onRefresh && (

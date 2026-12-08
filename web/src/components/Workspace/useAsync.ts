@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useRefreshOnChange } from '../../hooks/useWorkspaceChanges'
 import { useWorkspaceReload } from '../../hooks/useWorkspaceReload'
 
 /** Load data for the selected workspace, reload on workspace change, expose errors as values. */
@@ -11,20 +12,35 @@ export function useWorkspaceData<T>(load: () => Promise<T>): {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [loading, setLoading] = useState(true)
+  // Each request gets a number; only the latest may write, so a slow response for a previously
+  // selected workspace can never overwrite the current one.
+  const latest = useRef(0)
   const run = useCallback(() => {
+    const request = ++latest.current
     setLoading(true)
     load()
       .then((value) => {
+        if (request !== latest.current) return
         setData(value)
         setError(null)
       })
-      .catch((reason: unknown) => setError(reason))
-      .finally(() => setLoading(false))
+      .catch((reason: unknown) => {
+        if (request === latest.current) setError(reason)
+      })
+      .finally(() => {
+        if (request === latest.current) setLoading(false)
+      })
     // `load` is a stable module function in every caller.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   useEffect(run, [run])
-  useWorkspaceReload(run)
+  useRefreshOnChange(run)
+  // A different workspace: drop the previous workspace's data before loading, never show it.
+  useWorkspaceReload(() => {
+    setData(null)
+    setError(null)
+    run()
+  })
   return { data, error, loading, reload: run }
 }
 

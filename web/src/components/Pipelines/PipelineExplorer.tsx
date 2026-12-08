@@ -1,367 +1,258 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
-import { apiClient, ApiError } from '../../services/api'
-import { useWorkspaceReload } from '../../hooks/useWorkspaceReload'
+import { ChevronLeft, ChevronRight, ExternalLink, Search } from 'lucide-react'
+import { apiClient } from '../../services/api'
+import { session } from '../../services/session'
 import type { PipelineSummary } from '../../types/api'
+import { displayState, type PipelineDisplayState } from '../../lib/engineStages'
+import { formatExact, formatRelative } from '../../lib/time'
+import { appPath } from '../../lib/routes'
 import { PipelineStageGraph } from '../Common/PipelineStageGraph'
-import { StatusBadge } from '../Common/StatusBadge'
 import { CopyButton } from '../Common/CopyButton'
 import { TableSkeleton } from '../Common/Skeleton'
-import { AlertTriangle, ChevronLeft, ChevronRight, ExternalLink, RefreshCw, Search } from 'lucide-react'
-import { appPath } from '../../lib/routes'
+import { ApiErrorPanel } from '../Common/ApiErrorPanel'
+import { PipelineState, StageProgress } from './PipelineDisplay'
+import styles from './Pipelines.module.css'
 
+const PAGE_SIZE = 20
+
+type Filter = 'all' | PipelineDisplayState
+const TABS: Array<{ key: Filter; label: string }> = [
+  { key: 'all', label: 'All' },
+  { key: 'held', label: 'Held' },
+  { key: 'running', label: 'Running' },
+  { key: 'waiting', label: 'Awaiting approval' },
+  { key: 'passed', label: 'Completed' },
+  { key: 'failed', label: 'Failed' },
+  { key: 'rejected', label: 'Rejected' },
+]
+
+type Load = { state: 'loading' } | { state: 'ok'; data: PipelineSummary[] } | { state: 'error'; error: unknown }
+
+/** Keyed by workspace so a switch never shows the previous workspace's pipelines. */
 export const PipelineExplorer: React.FC = () => {
-  const [pipelines, setPipelines] = useState<PipelineSummary[]>([])
-  const [selectedPipeline, setSelectedPipeline] = useState<PipelineSummary | null>(null)
-  const [isLoading, setIsLoading] = useState<boolean>(true)
-  const [error, setError] = useState<string | null>(null)
-  const [page, setPage] = useState<number>(0)
-  const [searchQuery, setSearchQuery] = useState<string>('')
-  const pageSize = 20
+  const { workspace } = useSyncExternalStore(session.subscribe, session.getState, session.getState)
+  return <Pipelines key={workspace?.workspace_id ?? 'none'} />
+}
 
-  const loadPipelines = async () => {
-    setIsLoading(true)
-    setError(null)
-    try {
-      const data = await apiClient.getPipelines({ limit: pageSize, offset: page * pageSize })
-      setPipelines(data)
-      if (data.length > 0 && !selectedPipeline) {
-        setSelectedPipeline(data[0])
-      }
-    } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message)
-      } else {
-        setError('Unable to load pipelines from backend API')
-      }
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  useWorkspaceReload(() => void loadPipelines())
+const Pipelines: React.FC = () => {
+  const [page, setPage] = useState(0)
+  const [load, setLoad] = useState<Load>({ state: 'loading' })
+  const [attempt, setAttempt] = useState(0)
+  const [filter, setFilter] = useState<Filter>('all')
+  const [query, setQuery] = useState('')
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [fetchedAt, setFetchedAt] = useState(0)
 
   useEffect(() => {
-    loadPipelines()
-  }, [page])
-
-  const filteredPipelines = pipelines.filter((pipe) => {
-    if (searchQuery.trim() !== '') {
-      const q = searchQuery.toLowerCase()
-      const matchesPipeId = pipe.pipeline_id.toLowerCase().includes(q)
-      const matchesIncId = pipe.incident_id.toLowerCase().includes(q)
-      const matchesOwner = pipe.repository_owner.toLowerCase().includes(q)
-      const matchesRepo = pipe.repository_name.toLowerCase().includes(q)
-      const matchesSha = pipe.commit_sha.toLowerCase().includes(q)
-      const matchesStatus = pipe.status.toLowerCase().includes(q)
-      if (!matchesPipeId && !matchesIncId && !matchesOwner && !matchesRepo && !matchesSha && !matchesStatus) {
-        return false
-      }
+    let current = true
+    apiClient
+      .getPipelines({ limit: PAGE_SIZE, offset: page * PAGE_SIZE })
+      .then(
+        (data) => current && setLoad({ state: 'ok', data }),
+        (error: unknown) => current && setLoad({ state: 'error', error })
+      )
+      .finally(() => current && setFetchedAt(Date.now()))
+    return () => {
+      current = false
     }
-    return true
-  })
+  }, [page, attempt])
+
+  const goTo = (next: number) => {
+    setLoad({ state: 'loading' })
+    setSelectedId(null)
+    setPage(next)
+  }
+  const retry = () => {
+    setLoad({ state: 'loading' })
+    setAttempt((n) => n + 1)
+  }
+
+  const rows = load.state === 'ok' ? load.data : []
+  const count = (key: Filter) => (key === 'all' ? rows.length : rows.filter((p) => displayState(p) === key).length)
+  const q = query.trim().toLowerCase()
+  const visible = rows.filter(
+    (p) =>
+      (filter === 'all' || displayState(p) === filter) &&
+      (!q ||
+        [p.pipeline_id, p.incident_id, `${p.repository_owner}/${p.repository_name}`, p.commit_sha, p.status, String(p.run_id)].some(
+          (field) => field.toLowerCase().includes(q)
+        ))
+  )
+  const selected = rows.find((p) => p.pipeline_id === selectedId) ?? null
 
   return (
-    <div className="pl-view">
-      <div className="hold-banner" role="note">
-        <strong>Remediation disabled (ADR-0010 hold).</strong> A pipeline below that reports
-        &ldquo;Remediation disabled&rdquo; was verified and recorded, but nothing was remediated. The stage
-        diagram shows which stages exist in the design; it does not show progress. Reasons are shown exactly
-        as the backend stored them.
-      </div>
-      {/* Toolbar: search, counts and refresh */}
-      <div className="pl-toolbar">
-        <div className="pl-search">
-          <Search size={13} aria-hidden="true" />
+    <div className={styles.page}>
+      <header className={styles.head}>
+        <div>
+          <h1 className={styles.title}>Pipelines</h1>
+          <p className={styles.sub}>
+            Remediation pipelines for this workspace’s repositories, newest first. <em>Held</em> means the
+            failure was verified and recorded, then stopped by the ADR-0010 hold.
+          </p>
+        </div>
+      </header>
+
+      <div className={styles.bar}>
+        <div className={styles.tabs} role="group" aria-label="Filter by status">
+          {TABS.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              aria-pressed={filter === tab.key}
+              className={styles.tab}
+              onClick={() => setFilter(tab.key)}
+            >
+              {tab.label}
+              <span className={styles.tabCount}>{load.state === 'ok' ? count(tab.key) : '…'}</span>
+            </button>
+          ))}
+        </div>
+        <label className={styles.search}>
+          <Search size={14} aria-hidden="true" />
           <input
-            type="text"
-            placeholder="Filter by pipeline, incident, repository, SHA or status"
-            className="input-text pl-search-input"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            type="search"
+            placeholder="Pipeline, incident, repository, commit"
             aria-label="Search pipelines"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
           />
-        </div>
-
-        <div className="pl-toolbar-end">
-          <span className="pl-count">
-            Showing {filteredPipelines.length} of {pipelines.length} loaded records · page {page + 1}
-          </span>
-          <button
-            type="button"
-            className="btn btn-sm btn-icon"
-            onClick={loadPipelines}
-            disabled={isLoading}
-            title="Refresh pipelines"
-            aria-label="Refresh pipelines"
-          >
-            <RefreshCw size={13} className={isLoading ? 'spinner' : ''} />
-          </button>
-        </div>
+        </label>
       </div>
+      <p className={styles.scope}>Counts cover the {PAGE_SIZE} pipelines on this page, not all pipelines.</p>
 
-      {/* Selected pipeline: slim detail rail, not a large card */}
-      {selectedPipeline && (
-        <section className="pl-detail" aria-label="Selected pipeline">
-          <div className="pl-detail-head">
-            <div className="pl-detail-id">
-              <span className="mono pl-detail-title">{selectedPipeline.pipeline_id}</span>
-              <CopyButton text={selectedPipeline.pipeline_id} label="Pipeline ID" />
-              <StatusBadge status={selectedPipeline.status} type="pipeline" />
-            </div>
-            <Link to={appPath(`/incidents/${selectedPipeline.incident_id}`)} className="btn btn-sm">
-              <span>Open incident</span>
-              <ArrowIcon />
+      <section className={styles.panel} aria-label="Pipelines">
+        {load.state === 'loading' ? (
+          <TableSkeleton label="Loading pipelines" columns={[2, 3, 2, 2, 3, 1]} rows={8} />
+        ) : load.state === 'error' ? (
+          <ApiErrorPanel error={load.error} subject="pipelines" onRetry={retry} />
+        ) : rows.length === 0 ? (
+          <div className={styles.empty}>
+            <p className={styles.emptyTitle}>No pipelines yet</p>
+            <p>A pipeline starts when a GitHub Actions run fails in a linked repository.</p>
+            <Link className={styles.emptyLink} to={appPath('/repositories')}>
+              Check connected repositories
             </Link>
           </div>
-
-          <div className="pl-detail-stages">
-            <PipelineStageGraph
-              pipelineStatus={selectedPipeline.status}
-              prUrl={selectedPipeline.pr_url}
-              prNumber={selectedPipeline.pr_number}
-              diagnosisId={selectedPipeline.diagnosis_id}
-              proposalId={selectedPipeline.proposal_id}
-              approvalId={selectedPipeline.approval_id}
-              mutationId={selectedPipeline.mutation_id}
-              failureReason={selectedPipeline.failure_reason}
-              showStatusBanner={true}
-            />
-          </div>
-
-          <dl className="pl-detail-facts">
-            <div>
-              <dt>Repository</dt>
-              <dd className="pl-truncate" title={`${selectedPipeline.repository_owner}/${selectedPipeline.repository_name}`}>
-                {selectedPipeline.repository_owner}/{selectedPipeline.repository_name}
-              </dd>
-            </div>
-            <div>
-              <dt>Commit</dt>
-              <dd className="pl-inline">
-                <span className="mono">{selectedPipeline.commit_sha.slice(0, 7)}</span>
-                <CopyButton text={selectedPipeline.commit_sha} label="SHA" />
-              </dd>
-            </div>
-            <div>
-              <dt>Run</dt>
-              <dd className="mono">#{selectedPipeline.run_id}</dd>
-            </div>
-            <div>
-              <dt>Diagnosis</dt>
-              <dd className="pl-inline">
-                {selectedPipeline.diagnosis_id ? (
-                  <>
-                    <span className="mono pl-truncate" title={selectedPipeline.diagnosis_id}>{selectedPipeline.diagnosis_id}</span>
-                    <CopyButton text={selectedPipeline.diagnosis_id} label="Diagnosis ID" />
-                  </>
-                ) : (
-                  <span className="pl-muted">None</span>
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt>Proposal</dt>
-              <dd className="pl-inline">
-                {selectedPipeline.proposal_id ? (
-                  <>
-                    <span className="mono pl-truncate" title={selectedPipeline.proposal_id}>{selectedPipeline.proposal_id}</span>
-                    <CopyButton text={selectedPipeline.proposal_id} label="Proposal ID" />
-                  </>
-                ) : (
-                  <span className="pl-muted">None</span>
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt>Approval</dt>
-              <dd className="pl-inline">
-                {selectedPipeline.approval_id ? (
-                  <>
-                    <span className="mono pl-truncate" title={selectedPipeline.approval_id}>{selectedPipeline.approval_id}</span>
-                    <CopyButton text={selectedPipeline.approval_id} label="Approval ID" />
-                  </>
-                ) : (
-                  <span className="pl-muted">Unassigned</span>
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt>Mutation</dt>
-              <dd className="pl-inline">
-                {selectedPipeline.mutation_id ? (
-                  <>
-                    <span className="mono pl-truncate" title={selectedPipeline.mutation_id}>{selectedPipeline.mutation_id}</span>
-                    <CopyButton text={selectedPipeline.mutation_id} label="Mutation ID" />
-                  </>
-                ) : (
-                  <span className="pl-muted">None</span>
-                )}
-              </dd>
-            </div>
-          </dl>
-        </section>
-      )}
-
-      {/* Ledger */}
-      <section className="pl-ledger" aria-labelledby="pl-ledger-title">
-        <div className="pl-ledger-head">
-          <h2 id="pl-ledger-title">Pipeline Audit Ledger</h2>
-          <span className="pl-muted">Select a row to inspect its stages</span>
-        </div>
-
-        {error ? (
-          <div className="pl-state pl-state-error" role="alert">
-            <AlertTriangle size={18} />
-            <div className="pl-state-title">Failed to load pipelines</div>
-            <div className="pl-state-desc">{error}</div>
-            <button type="button" className="btn btn-sm" onClick={loadPipelines}>
-              Retry
-            </button>
-          </div>
-        ) : isLoading ? (
-          <TableSkeleton label="Loading pipeline execution logs" columns={[2, 3, 2, 2, 1, 1, 1, 2, 2]} rows={10} />
-        ) : filteredPipelines.length === 0 ? (
-          <div className="pl-state">
-            <p className="pl-state-title">No pipeline records match filter</p>
-            <p className="pl-state-desc">Try clearing the search query.</p>
+        ) : visible.length === 0 ? (
+          <div className={styles.empty}>
+            <p className={styles.emptyTitle}>No pipeline matches</p>
+            <p>Clear the search or choose another status.</p>
           </div>
         ) : (
-          <div className="pl-table-wrap">
-            <table className="pl-table" aria-label="Pipeline Executions Table">
+          <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Pipelines table">
+            <table className={styles.table}>
               <thead>
                 <tr>
                   <th scope="col">Status</th>
                   <th scope="col">Pipeline</th>
-                  <th scope="col">Repository</th>
+                  <th scope="col">Trigger</th>
                   <th scope="col">Incident</th>
-                  <th scope="col">Run</th>
-                  <th scope="col">SHA</th>
-                  <th scope="col">PR</th>
-                  <th scope="col">Failure reason</th>
+                  <th scope="col">Stages</th>
                   <th scope="col">Updated</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredPipelines.map((pipe) => {
-                  const isSelected = selectedPipeline?.pipeline_id === pipe.pipeline_id
-                  return (
-                    <tr
-                      key={pipe.pipeline_id}
-                      onClick={() => setSelectedPipeline(pipe)}
-                      className={isSelected ? 'is-selected' : ''}
-                      aria-selected={isSelected}
-                    >
-                      <td>
-                        <StatusBadge status={pipe.status} type="pipeline" />
-                      </td>
-
-                      <td>
-                        <div className="pl-cell-id">
-                          <span className="mono pl-id pl-truncate" title={pipe.pipeline_id}>{pipe.pipeline_id}</span>
-                          <CopyButton text={pipe.pipeline_id} label="Pipeline ID" />
-                        </div>
-                      </td>
-
-                      <td>
-                        <span className="pl-repo">
-                          {pipe.repository_owner}/{pipe.repository_name}
-                        </span>
-                      </td>
-
-                      <td>
-                        <Link
-                          to={appPath(`/incidents/${pipe.incident_id}`)}
-                          className="mono pl-incident"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          {pipe.incident_id.slice(0, 12)}
-                        </Link>
-                      </td>
-
-                      <td className="mono pl-muted">#{pipe.run_id}</td>
-
-                      <td>
-                        <div className="pl-cell-id">
-                          <span className="mono pl-sha">{pipe.commit_sha.slice(0, 7)}</span>
-                          <CopyButton text={pipe.commit_sha} label="SHA" />
-                        </div>
-                      </td>
-
-                      <td>
-                        {pipe.pr_url ? (
-                          <a
-                            href={pipe.pr_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            className="pl-pr"
-                          >
-                            <span className="mono">#{pipe.pr_number}</span>
-                            <ExternalLink size={10} />
-                          </a>
-                        ) : (
-                          <span className="pl-muted">—</span>
-                        )}
-                      </td>
-
-                      <td>
-                        {pipe.failure_reason ? (
-                          <div className="pl-failure" title={pipe.failure_reason}>
-                            {pipe.failure_reason}
-                          </div>
-                        ) : (
-                          <span className="pl-muted">—</span>
-                        )}
-                      </td>
-
-                      <td className="pl-muted pl-nowrap">
-                        {new Date(pipe.updated_at).toLocaleString(undefined, {
-                          month: 'short',
-                          day: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </td>
-                    </tr>
-                  )
-                })}
+                {visible.map((p) => (
+                  <tr key={p.pipeline_id} data-selected={p.pipeline_id === selectedId}>
+                    <td>
+                      <PipelineState pipeline={p} />
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className={styles.rowButton}
+                        aria-expanded={p.pipeline_id === selectedId}
+                        aria-controls="pipeline-detail"
+                        onClick={() => setSelectedId(p.pipeline_id === selectedId ? null : p.pipeline_id)}
+                      >
+                        <span className="mono">{p.pipeline_id}</span>
+                      </button>
+                      <span className={styles.secondary}>
+                        {p.repository_owner}/{p.repository_name}
+                      </span>
+                    </td>
+                    <td>
+                      <span className={styles.inline}>
+                        <span className="mono">{p.commit_sha.slice(0, 7)}</span>
+                        <CopyButton text={p.commit_sha} label="Commit SHA" />
+                      </span>
+                      <span className={styles.secondary}>run #{p.run_id}</span>
+                    </td>
+                    <td>
+                      <Link to={appPath(`/incidents/${p.incident_id}`)} className="mono">
+                        {p.incident_id.slice(0, 12)}
+                      </Link>
+                      {p.pr_url && (
+                        <a className={styles.secondaryLink} href={p.pr_url} target="_blank" rel="noreferrer">
+                          PR #{p.pr_number} <ExternalLink size={11} aria-hidden="true" />
+                        </a>
+                      )}
+                    </td>
+                    <td>
+                      <StageProgress pipeline={p} />
+                    </td>
+                    <td className={styles.when} title={formatExact(p.updated_at)}>
+                      {formatRelative(p.updated_at, fetchedAt) ?? '—'}
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
         )}
-
-        <div className="pl-pager">
-          <span className="pl-muted">
-            Page {page + 1} · offset {page * pageSize} · limit {pageSize}
+        <footer className={styles.pager}>
+          <span>
+            Page {page + 1} · {PAGE_SIZE} per page
           </span>
-          <div className="pl-pager-buttons">
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={page === 0 || isLoading}
-              onClick={() => setPage((p) => Math.max(0, p - 1))}
-              aria-label="Previous page"
-            >
-              <ChevronLeft size={13} />
-              <span>Previous</span>
+          <span className={styles.inline}>
+            <button type="button" className="btn btn-sm" disabled={page === 0 || load.state === 'loading'} onClick={() => goTo(page - 1)}>
+              <ChevronLeft size={13} aria-hidden="true" /> Previous
             </button>
             <button
               type="button"
               className="btn btn-sm"
-              disabled={pipelines.length < pageSize || isLoading}
-              onClick={() => setPage((p) => p + 1)}
-              aria-label="Next page"
+              disabled={rows.length < PAGE_SIZE || load.state === 'loading'}
+              onClick={() => goTo(page + 1)}
             >
-              <span>Next</span>
-              <ChevronRight size={13} />
+              Next <ChevronRight size={13} aria-hidden="true" />
             </button>
-          </div>
-        </div>
+          </span>
+        </footer>
       </section>
+
+      {selected && (
+        <section id="pipeline-detail" className={`${styles.panel} ${styles.detail}`} aria-label="Selected pipeline">
+          <div className={styles.detailHead}>
+            <span className={styles.inline}>
+              <span className="mono">{selected.pipeline_id}</span>
+              <CopyButton text={selected.pipeline_id} label="Pipeline ID" />
+              <PipelineState pipeline={selected} />
+            </span>
+            <Link to={appPath(`/incidents/${selected.incident_id}`)} className="btn btn-sm">
+              Open incident <ChevronRight size={12} aria-hidden="true" />
+            </Link>
+          </div>
+          {selected.failure_reason && (
+            <p className={styles.reason}>
+              <span>Recorded reason</span> {selected.failure_reason}
+            </p>
+          )}
+          <div className={styles.graph} tabIndex={0} role="region" aria-label="Pipeline stages">
+            <PipelineStageGraph
+              pipelineStatus={selected.status}
+              prUrl={selected.pr_url}
+              prNumber={selected.pr_number}
+              diagnosisId={selected.diagnosis_id}
+              proposalId={selected.proposal_id}
+              approvalId={selected.approval_id}
+              mutationId={selected.mutation_id}
+              failureReason={selected.failure_reason}
+              showStatusBanner={false}
+            />
+          </div>
+        </section>
+      )}
     </div>
   )
 }
-
-// Inline arrow keeps the detail header action visually consistent with other row links
-const ArrowIcon: React.FC = () => <ChevronRight size={12} aria-hidden="true" />

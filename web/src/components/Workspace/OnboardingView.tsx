@@ -1,8 +1,10 @@
 import React, { useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
+import { announceChange, useMounted } from '../../hooks/useWorkspaceChanges'
 import { apiClient, refreshSession } from '../../services/api'
 import { session } from '../../services/session'
 import { appPath } from '../../lib/routes'
+import { PerWorkspace } from '../Common/PerWorkspace'
 import { InstallationsSection } from './InstallationsSection'
 import { actionMessage, useWorkspaceData } from './useAsync'
 import styles from './Workspace.module.css'
@@ -36,12 +38,27 @@ const Step: React.FC<{ n: number; done: boolean; title: string; children?: React
 )
 
 /** First-run checklist. Every step reflects real backend state; nothing is pre-ticked. */
-export const OnboardingView: React.FC = () => {
+const Onboarding: React.FC = () => {
   const state = useSyncExternalStore(session.subscribe, session.getState, session.getState)
   const { data, reload } = useWorkspaceData(loadOnboarding)
   const [message, setMessage] = useState<string | null>(null)
+  const mounted = useMounted()
   if (!state.me || !state.workspace) return null
   const linked = (data?.installations ?? []).length > 0
+
+  const accept = async (invitationId: string) => {
+    setMessage(null)
+    try {
+      const joined = await apiClient.acceptInvitation(invitationId)
+      await refreshSession() // the joined workspace appears in the switcher either way
+      // Switching workspace or leaving this page meanwhile means the user chose where to be.
+      if (mounted.current) session.selectWorkspace(joined.workspace_id)
+    } catch (reason) {
+      setMessage(actionMessage(reason))
+    } finally {
+      if (!mounted.current) announceChange(null) // invitations are account-wide
+    }
+  }
 
   return (
     <div className={styles.view}>
@@ -91,18 +108,7 @@ export const OnboardingView: React.FC = () => {
                 <button
                   type="button"
                   className="btn btn-sm"
-                  onClick={() =>
-                    void (async () => {
-                      setMessage(null)
-                      try {
-                        const joined = await apiClient.acceptInvitation(invitation.invitation_id)
-                        await refreshSession()
-                        session.selectWorkspace(joined.workspace_id)
-                      } catch (reason) {
-                        setMessage(actionMessage(reason))
-                      }
-                    })()
-                  }
+                  onClick={() => void accept(invitation.invitation_id)}
                 >
                   Accept
                 </button>
@@ -114,3 +120,9 @@ export const OnboardingView: React.FC = () => {
     </div>
   )
 }
+
+export const OnboardingView: React.FC = () => (
+  <PerWorkspace>
+    <Onboarding />
+  </PerWorkspace>
+)

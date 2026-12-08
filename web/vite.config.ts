@@ -28,5 +28,11 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     setupFiles: ['./src/setupTests.ts'],
+    // Unit and component tests only; Playwright owns e2e/.
+    include: ['src/**/*.test.{ts,tsx}'],
+    // Cap worker processes so high-core hosts do not hit forks pool startup timeouts booting many
+    // simultaneous jsdom environments. Standard GitHub-hosted runners have 2 to 4 vCPUs, so in CI
+    // this cap rarely binds.
+    maxWorkers: 4,
   },
 })

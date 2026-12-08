@@ -96,3 +96,47 @@ jobs:
         if: always()
         run: |
           if id akesis-ci-peer >/dev/null 2>&1; then sudo userdel akesis-ci-peer; fi
+
+  frontend:
+    name: Frontend (types, lint, unit, e2e, a11y, visual)
+    runs-on: ubuntu-latest
+    # The same pinned image generates the committed visual baselines, so screenshots compare
+    # like for like (web/README.md, "End-to-end tests").
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      options: --ipc=host
+    defaults:
+      run:
+        working-directory: web
+    env:
+      CI: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit and component tests
+        run: npm test
+
+      - name: Production build
+        run: npm run build
+
+      - name: End-to-end, accessibility and visual regression tests
+        run: npx playwright test
+
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: web/playwright-report
+          retention-days: 7

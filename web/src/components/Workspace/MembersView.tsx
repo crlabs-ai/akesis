@@ -1,4 +1,5 @@
 import React, { useState, useSyncExternalStore } from 'react'
+import { announceChange, useMounted } from '../../hooks/useWorkspaceChanges'
 import { apiClient } from '../../services/api'
 import { session } from '../../services/session'
 import { WORKSPACE_ROLES, type WorkspaceMember, type WorkspaceRole } from '../../types/api'
@@ -21,7 +22,16 @@ const loadMembers = async () => {
   return { members, invitations }
 }
 
+/**
+ * Keyed by workspace: switching remounts the page, so drafts (including each Slack field), messages
+ * and late responses never carry over. Roles here shape the display only; the backend enforces them.
+ */
 export const MembersView: React.FC = () => {
+  const { workspace } = useSyncExternalStore(session.subscribe, session.getState, session.getState)
+  return <Members key={workspace?.workspace_id ?? 'none'} />
+}
+
+const Members: React.FC = () => {
   const state = useSyncExternalStore(session.subscribe, session.getState, session.getState)
   const workspace = state.workspace
   const me = state.me
@@ -30,6 +40,7 @@ export const MembersView: React.FC = () => {
   const [invited, setInvited] = useState<string | null>(null)
   const [login, setLogin] = useState('')
   const [inviteRole, setInviteRole] = useState<WorkspaceRole>('viewer')
+  const mounted = useMounted()
 
   if (!workspace || !me) return null
   const role = workspace.role
@@ -40,9 +51,11 @@ export const MembersView: React.FC = () => {
     setMessage(null)
     try {
       await action()
-      reload()
+      if (mounted.current) reload()
     } catch (reason) {
       setMessage(actionMessage(reason))
+    } finally {
+      if (!mounted.current) announceChange(workspace.workspace_id)
     }
   }
 
@@ -252,7 +265,16 @@ const SlackField: React.FC<{
   editable: boolean
   onSave: (action: () => Promise<unknown>) => Promise<void>
 }> = ({ member, editable, onSave }) => {
-  const [value, setValue] = useState(member.slack_user_id ?? '')
+  const saved = member.slack_user_id ?? ''
+  // null: untouched, so the field shows what the server has now. A copy taken at mount would go
+  // stale when the data is fetched again, and saving a stale empty copy would erase the mapping.
+  const [draft, setDraft] = useState<string | null>(null)
+  // Once the server holds what was typed, follow the server again.
+  if (draft !== null && draft.trim() === saved) setDraft(null)
+  const value = draft ?? saved
+  // An empty field is sent only to clear a mapping the user emptied. Re-saving an unchanged ID
+  // stays possible: that is how an owner attests it again.
+  const nothingToSave = draft === null && saved === ''
   const attestation = member.slack_user_id ? (
     member.slack_mapped_by_login && member.slack_mapped_at ? (
       <span className="muted">
@@ -276,6 +298,7 @@ const SlackField: React.FC<{
         className={styles.row}
         onSubmit={(event) => {
           event.preventDefault()
+          if (nothingToSave) return
           void onSave(() => apiClient.setSlackUser(member.user_id, value.trim() || null))
         }}
       >
@@ -284,11 +307,11 @@ const SlackField: React.FC<{
           aria-label={`Slack user ID for ${member.github_login}`}
           placeholder="U0123ABCD"
           value={value}
-          onChange={(event) => setValue(event.target.value)}
+          onChange={(event) => setDraft(event.target.value)}
           maxLength={32}
           spellCheck={false}
         />
-        <button type="submit" className="btn btn-sm">
+        <button type="submit" className="btn btn-sm" disabled={nothingToSave}>
           Save
         </button>
       </form>

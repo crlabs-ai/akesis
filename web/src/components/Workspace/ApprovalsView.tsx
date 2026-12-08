@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { apiClient } from '../../services/api'
 import { appPath } from '../../lib/routes'
 import { ApiErrorPanel } from '../Common/ApiErrorPanel'
+import { PerWorkspace } from '../Common/PerWorkspace'
 import { useWorkspaceData } from './useAsync'
 import styles from './Workspace.module.css'
 
@@ -14,7 +15,7 @@ const loadPending = async () =>
  * only approval channel, and the decision is re-authorized against the approver's workspace role
  * when it is recorded and again when the remediation runs.
  */
-export const ApprovalsView: React.FC = () => {
+const Approvals: React.FC = () => {
   const { data, error, loading, reload } = useWorkspaceData(loadPending)
   return (
     <div className={styles.view}>
@@ -66,3 +67,9 @@ export const ApprovalsView: React.FC = () => {
     </div>
   )
 }
+
+export const ApprovalsView: React.FC = () => (
+  <PerWorkspace>
+    <Approvals />
+  </PerWorkspace>
+)

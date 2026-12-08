@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Badge, CodeBlock, StatusDot, Tabs, type Tone } from '../design'
+import { CodeBlock, Tabs } from '../design'
 import styles from './ProductPreview.module.css'
 
 /*
@@ -8,14 +8,27 @@ import styles from './ProductPreview.module.css'
  * shows no metrics.
  */
 
-const STAGES: { label: string; tone: Tone; state: string }[] = [
-  { label: 'Evidence', tone: 'success', state: 'verified' },
-  { label: 'Diagnosis', tone: 'success', state: 'complete' },
-  { label: 'Proposal', tone: 'success', state: 'ready' },
-  { label: 'Validation', tone: 'success', state: 'passed' },
-  { label: 'Approval', tone: 'warning', state: 'waiting' },
-  { label: 'Pull request', tone: 'neutral', state: 'not started' },
+type Step = 'done' | 'current' | 'pending'
+
+const STAGES: { label: string; step: Step; state: string }[] = [
+  { label: 'Evidence', step: 'done', state: 'verified' },
+  { label: 'Diagnosis', step: 'done', state: 'complete' },
+  { label: 'Proposal', step: 'done', state: 'ready' },
+  { label: 'Validation', step: 'done', state: 'passed' },
+  { label: 'Approval', step: 'current', state: 'waiting' },
+  { label: 'Pull request', step: 'pending', state: 'not started' },
 ]
+
+const SUMMARY: { term: string; value: string }[] = [
+  { term: 'Failing step', value: 'Lint' },
+  { term: 'Change', value: '1 file, 1 line removed' },
+  { term: 'Sandbox', value: 'Passed, no network' },
+  { term: 'Approval', value: 'Requested in Slack' },
+]
+
+const LOG = `$ ruff check .
+api/handlers.py:1:8: F401 [*] \`os\` imported but unused
+Found 1 error.`
 
 const DIFF = `--- a/api/handlers.py
 +++ b/api/handlers.py
@@ -49,7 +62,7 @@ export function ProductPreview({ bare = false }: { bare?: boolean }) {
           <div className={styles.chrome}>
             <span className={styles.lights} aria-hidden="true"><i /><i /><i /></span>
             <span className={styles.address}>akesis · incidents / inc_8f2c</span>
-            <Badge tone="info">Illustrative demo · sample data</Badge>
+            <span className={styles.sample}>Illustrative demo · sample data</span>
           </div>
 
           <div className={styles.body}>
@@ -58,44 +71,60 @@ export function ProductPreview({ bare = false }: { bare?: boolean }) {
                 <p className={styles.meta}>acme/api · main · run 1842</p>
                 <h3 className={styles.incidentTitle}>Lint failed: ruff F401, unused import</h3>
               </div>
-              <Badge tone="warning" icon>Awaiting approval</Badge>
+              <span className={styles.waiting}>Waiting for approval</span>
             </div>
 
-            <ol className={styles.stages} aria-label="Pipeline stages">
+            <ol className={styles.rail} aria-label="Pipeline stages">
               {STAGES.map((stage) => (
-                <li key={stage.label} className={styles.stage}>
+                <li key={stage.label} className={styles.railStep} data-step={stage.step}>
+                  <span className={styles.node} aria-hidden="true" />
                   <span className={styles.stageName}>{stage.label}</span>
-                  <StatusDot tone={stage.tone} label={stage.state} />
+                  <span className={styles.stageState}>{stage.state}</span>
                 </li>
               ))}
             </ol>
 
-            <Tabs
-              label="Incident details"
-              value={tab}
-              onChange={setTab}
-              items={[
-                {
-                  id: 'diagnosis',
-                  label: 'Diagnosis',
-                  panel: (
-                    <div className={styles.panel}>
-                      <p>
-                        The <code>Lint</code> step failed because <code>ruff</code> reported{' '}
-                        <code>F401</code>: <code>os</code> is imported in <code>api/handlers.py</code> but never used.
-                      </p>
-                      <p className={styles.muted}>Category: lint · Evidence: verified run log, redacted</p>
+            <div className={styles.split}>
+              <Tabs
+                label="Incident details"
+                value={tab}
+                onChange={setTab}
+                items={[
+                  {
+                    id: 'diagnosis',
+                    label: 'Diagnosis',
+                    panel: (
+                      <div className={styles.panel}>
+                        <p>
+                          The Lint step failed because ruff reported F401: <code>os</code> is imported in{' '}
+                          <code>api/handlers.py</code> but never used. Removing the import is the whole fix.
+                        </p>
+                        <CodeBlock code={LOG} label="Run log, redacted" />
+                      </div>
+                    ),
+                  },
+                  { id: 'diff', label: 'Proposed diff', panel: <CodeBlock code={DIFF} label="api/handlers.py" diff /> },
+                  {
+                    id: 'validation',
+                    label: 'Validation',
+                    panel: <CodeBlock code={'$ ruff check .\nAll checks passed!\n\nexit 0 · network none · read-only root'} label="Sandbox" />,
+                  },
+                ]}
+              />
+
+              <aside className={styles.summary} aria-label="Fix summary">
+                <p className={styles.summaryTitle}>Summary</p>
+                <dl>
+                  {SUMMARY.map((row) => (
+                    <div key={row.term} className={styles.summaryRow}>
+                      <dt>{row.term}</dt>
+                      <dd>{row.value}</dd>
                     </div>
-                  ),
-                },
-                { id: 'diff', label: 'Proposed diff', panel: <CodeBlock code={DIFF} label="api/handlers.py" diff /> },
-                {
-                  id: 'validation',
-                  label: 'Validation',
-                  panel: <CodeBlock code={'$ ruff check .\nAll checks passed!\n\nexit 0 · network none · read-only root'} label="sandbox" />,
-                },
-              ]}
-            />
+                  ))}
+                </dl>
+                <p className={styles.summaryNote}>Nothing merges until someone on your team approves it.</p>
+              </aside>
+            </div>
           </div>
         </figure>
       </div>

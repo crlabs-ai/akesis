@@ -2,6 +2,7 @@ import {
   Activity,
   AlertOctagon,
   CheckSquare,
+  FolderGit2,
   GitMerge,
   LayoutDashboard,
   Rocket,
@@ -42,7 +43,7 @@ export interface RouteGroup {
  */
 export const ROUTE_GROUPS: RouteGroup[] = [
   {
-    label: 'Operate',
+    label: 'Engine',
     routes: [
       { to: appPath('/'), label: 'Overview', icon: LayoutDashboard, end: true, keywords: ['home', 'command center', 'status'] },
       { to: appPath('/incidents'), label: 'Incidents', icon: AlertOctagon, end: false, keywords: ['failures', 'investigation'] },
@@ -51,7 +52,7 @@ export const ROUTE_GROUPS: RouteGroup[] = [
     ],
   },
   {
-    label: 'Delivery & health',
+    label: 'Signals',
     routes: [
       { to: appPath('/deliveries'), label: 'Webhook deliveries', icon: Webhook, end: false, keywords: ['deliveries', 'webhook', 'retry', 'events'] },
       { to: appPath('/health'), label: 'System Health', icon: Activity, end: false, keywords: ['health', 'liveness', 'readiness', 'worker'] },
@@ -60,6 +61,7 @@ export const ROUTE_GROUPS: RouteGroup[] = [
   {
     label: 'Workspace',
     routes: [
+      { to: appPath('/repositories'), label: 'Repositories', icon: FolderGit2, end: false, keywords: ['github', 'installation', 'connect', 'repos'] },
       { to: appPath('/members'), label: 'Members', icon: Users, end: false, keywords: ['team', 'invite', 'roles', 'slack'] },
       { to: appPath('/settings'), label: 'Settings', icon: Settings, end: false, keywords: ['profile', 'sign out', 'installations', 'repositories'] },
       { to: appPath('/onboarding'), label: 'Get started', icon: Rocket, end: false, keywords: ['onboarding', 'setup', 'install'] },
