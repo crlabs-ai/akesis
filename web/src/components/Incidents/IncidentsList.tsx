@@ -1,15 +1,15 @@
 import React, { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { apiClient, ApiError } from '../../services/api'
-import { useWorkspaceReload } from '../../hooks/useWorkspaceReload'
 import type { IncidentSummary } from '../../types/api'
 import { StatusBadge } from '../Common/StatusBadge'
 import { TableSkeleton } from '../Common/Skeleton'
+import { PerWorkspace } from '../Common/PerWorkspace'
 import { CopyButton } from '../Common/CopyButton'
 import { AlertTriangle, ChevronLeft, ChevronRight, ExternalLink, RefreshCw, Search } from 'lucide-react'
 import { appPath } from '../../lib/routes'
 
-export const IncidentsList: React.FC = () => {
+const IncidentsPage: React.FC = () => {
   const navigate = useNavigate()
   const [incidents, setIncidents] = useState<IncidentSummary[]>([])
   const [isLoading, setIsLoading] = useState<boolean>(true)
@@ -35,8 +35,6 @@ export const IncidentsList: React.FC = () => {
       setIsLoading(false)
     }
   }
-
-  useWorkspaceReload(() => void loadIncidents())
 
   useEffect(() => {
     loadIncidents()
@@ -283,3 +281,9 @@ export const IncidentsList: React.FC = () => {
     </div>
   )
 }
+
+export const IncidentsList: React.FC = () => (
+  <PerWorkspace>
+    <IncidentsPage />
+  </PerWorkspace>
+)

@@ -2,13 +2,14 @@ import React from 'react'
 import { apiClient } from '../../services/api'
 import { ApiErrorPanel } from '../Common/ApiErrorPanel'
 import { InstallationsSection } from './InstallationsSection'
+import { PerWorkspace } from '../Common/PerWorkspace'
 import { useWorkspaceData } from './useAsync'
 import styles from './Workspace.module.css'
 
 const loadRepositories = () => apiClient.getRepositories()
 
 /** Repositories this workspace receives incidents from: those of its linked installations. */
-export const RepositoriesView: React.FC = () => {
+const Repositories: React.FC = () => {
   const { data, error, loading, reload } = useWorkspaceData(loadRepositories)
   return (
     <div className={styles.view}>
@@ -57,3 +58,9 @@ export const RepositoriesView: React.FC = () => {
     </div>
   )
 }
+
+export const RepositoriesView: React.FC = () => (
+  <PerWorkspace>
+    <Repositories />
+  </PerWorkspace>
+)

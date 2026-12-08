@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowUpRight } from 'lucide-react'
+import { useRefreshOnChange } from '../../hooks/useWorkspaceChanges'
 import { apiClient } from '../../services/api'
 import { session } from '../../services/session'
 import { appPath } from '../../lib/routes'
@@ -77,8 +78,12 @@ const Overview: React.FC = () => {
   const [sources, setSources] = useState<Sources>(INITIAL)
   const [checkedAt, setCheckedAt] = useState<Date | null>(null)
 
+  // Only the newest load may write, so an older one cannot undo a refresh.
+  const latest = useRef(0)
+
   // Every source settles on its own: one failing never blanks the others.
   const load = useCallback(async () => {
+    const request = ++latest.current
     const [liveness, readiness, incidents, pipelines, deliveries, installations, repositories] = await Promise.allSettled([
       apiClient.getLiveness(),
       apiClient.getReadiness(),
@@ -88,6 +93,7 @@ const Overview: React.FC = () => {
       apiClient.getInstallations(),
       apiClient.getRepositories(),
     ])
+    if (request !== latest.current) return
     setSources({
       liveness: settle(liveness),
       readiness: settle(readiness),
@@ -103,6 +109,7 @@ const Overview: React.FC = () => {
   useEffect(() => {
     void load()
   }, [load])
+  useRefreshOnChange(load)
 
   // Ages are relative to the moment the data was fetched, so they match "Last checked".
   const now = checkedAt?.getTime() ?? 0

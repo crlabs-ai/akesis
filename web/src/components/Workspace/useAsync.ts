@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useRefreshOnChange } from '../../hooks/useWorkspaceChanges'
 import { useWorkspaceReload } from '../../hooks/useWorkspaceReload'
 
 /** Load data for the selected workspace, reload on workspace change, expose errors as values. */
@@ -33,6 +34,7 @@ export function useWorkspaceData<T>(load: () => Promise<T>): {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   useEffect(run, [run])
+  useRefreshOnChange(run)
   // A different workspace: drop the previous workspace's data before loading, never show it.
   useWorkspaceReload(() => {
     setData(null)
