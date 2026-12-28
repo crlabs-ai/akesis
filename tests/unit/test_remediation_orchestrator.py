@@ -13,6 +13,7 @@ from src.packages.database.repositories import (
     MutationRepositoryProtocol,
     PipelineRepositoryProtocol,
 )
+from src.packages.database.tenancy import WorkspaceScope
 from src.packages.shared import remediation_orchestrator
 from src.packages.shared.config import settings
 from src.packages.shared.context_resolver import CodebaseContextResolver
@@ -154,7 +155,7 @@ class MockPipelineRepo(PipelineRepositoryProtocol):
         return None
 
     async def list_recent_pipelines(
-        self, limit: int = 20, offset: int = 0
+        self, *, scope: WorkspaceScope, limit: int = 20, offset: int = 0
     ) -> list[PipelineSummary]:
         summaries: list[PipelineSummary] = []
         for r in list(self.records.values())[offset : offset + limit]:
