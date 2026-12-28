@@ -183,17 +183,18 @@ session, CSRF on every state-changing route, installation unlink/relink while jo
 forged and replayed GitHub/Slack webhooks, hostile CI logs (prompt injection, archive bombs),
 and executor socket access from a non-allowlisted UID.
 
-## Baseline status: not established
+## Baseline status: first CI run, findings open
 
-There is no scanner baseline yet. What is and is not known (summary in
-[`assurance-progress.md`](assurance-progress.md)):
+The first GitHub run was on PR #15 on 2026-12-28
+([security](https://github.com/crlabs-ai/akesis/actions/runs/52352796561),
+[CodeQL](https://github.com/crlabs-ai/akesis/actions/runs/52352796778)); summary in
+[`assurance-progress.md`](assurance-progress.md):
 
 | Item | Status |
 |---|---|
+| GitHub jobs | CodeQL (actions, javascript-typescript, python), gitleaks (full history), Akesis Semgrep rules and Trivy validator image passed. Trivy filesystem failed |
+| Findings | 8 high or critical dependency findings in `uv.lock` and `web/package-lock.json`, to be fixed by upgrade, not suppressed |
 | Local scanners | Semgrep, gitleaks, Trivy and pip-audit were **not installed** at the last check, so no local scan has run, including `semgrep --test` of the rule fixtures |
-| GitHub workflows | `codeql.yml` and `security.yml` have **never run** on GitHub; no job result exists |
-| Findings | **None recorded.** No finding counts and no clean-scan result exist for any scanner |
 | Verified statically | Workflow and rule YAML parses; actions pinned to commit SHAs; scanner images pinned by digest; workflow permissions inspected; Semgrep path census matches today's `src/` call sites |
 
-The first CI run on GitHub establishes the baseline. Record its run URL and per-job results here,
-then triage each finding (fix, or suppress with review) before any job becomes required.
+Triage each finding (fix, or suppress with review) before any job becomes required.

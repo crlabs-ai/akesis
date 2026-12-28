@@ -1,7 +1,7 @@
 # Engineering assurance — progress ledger
 
 Status of the Engineering Assurance V1 work (branch `chore/engineering-assurance`, based on `5078e44`).
-Last verified 2026-12-28. This is a summary: it records results and open risks, not the step-by-step
+Last verified 2026-12-29. This is a summary: it records results and open risks, not the step-by-step
 remediation history.
 
 ## What this adds
@@ -17,35 +17,35 @@ remediation history.
 
 Both hooks are defence against mistakes. Neither is a security boundary.
 
-## Verification (2026-12-28)
+## Verification (2026-12-29)
 
 | SHA-256 prefix | File |
 |---|---|
 | `36992900` | `.claude/settings.json` |
-| `d8519eb4` | `.claude/hooks/guard_bash.py` |
+| `b0d616b2` | `.claude/hooks/guard_bash.py` |
 | `b8a2a062` | `.claude/hooks/guard_edit.py` |
-| `a387dcdf` | `tests/unit/test_claude_bash_guard.py` |
+| `99633f08` | `tests/unit/test_claude_bash_guard.py` |
 | `5b339091` | `tests/unit/test_claude_edit_guard.py` |
 
 ### Automated tests
 
 | Check | Result |
 |---|---|
-| `pytest -q -rs tests/` with a disposable `akesis_test` database (migrated to `0011`) and `AKESIS_REQUIRE_DOCKER_TESTS=1` | **2771 passed, 0 skipped**, 2 warnings. Includes integration and benchmark tests |
-| `pytest -q tests/unit` without a database, Python 3.13 and 3.12 (before the move to `5078e44`) | 2318 passed, 11 skipped on each |
-| Hook tests (part of the runs above) | Bash guard 984, Edit guard 99 |
+| `pytest -q -rs --cov=src tests/` with a disposable `akesis_test` database (migrated to `0011`) and `AKESIS_REQUIRE_DOCKER_TESTS=1` | **2824 passed, 0 skipped**, 2 warnings. Includes integration and benchmark tests |
+| Hook tests (part of the run above) | Bash guard 1037, Edit guard 99 |
 | `ruff check .`, `ruff format --check .` | passed |
 | `mypy .` (what CI and `AGENTS.md` run) | 149 files, no issues |
 | `mypy src` | 64 files, no issues |
 | `mypy --strict` on both hooks and their tests | 4 files, no issues |
-| Bash guard verdicts, before vs after the last two hardening rounds, 839 commands | 171 stricter, 0 weaker, function and hook process agree |
-| Slowest adversarial Bash hook input | 1.23 s against a 5 s timeout, on one machine |
+| Bash guard verdicts, before vs after the 2026-12-29 fixes, 1136 command strings from the tests | 38 stricter, 0 weaker |
+| Slowest adversarial Bash hook input | about 0.9 s against a 5 s timeout, on one machine. The tests time the hook process against 2.5 s |
 
 A manual pattern search of the new files found no real credentials. It is not a scanner run.
 
 ### Live enforcement
 
-One fresh headless Claude Code session (2.1.358, default permission mode, hook events on):
+One fresh headless Claude Code session (2.1.358, default permission mode, hook events on), run
+before the 2026-12-29 fixes and not repeated:
 
 | Command | Bash hook decision | Outcome |
 |---|---|---|
@@ -68,7 +68,9 @@ agents, `model` and `effort` in skill frontmatter, and the `/tasks` display are 
 | 2026-12-14 | Bash guard rewritten from pattern matching to a command parser; pre-commit review | Reported gaps fixed with tests |
 | 2026-12-22 | Further hardening passes, hook timeout fixes, Edit/Write guard | Reported gaps fixed with tests |
 | 2026-12-23 | Independent security review | Findings fixed: files planted beside the hooks, commands that overwrite protected files, Git settings that run programs, secret read rules, symlinked edit paths, notebook edits |
-| 2026-12-28 | Variables that make Git or `less` run a program; fixes applied; verification above | — |
+| 2026-12-28 | Variables that make Git or `less` run a program | Fixed with tests |
+| 2026-12-28 | First CI run (PR #15) and an automated security review of the commit | See below |
+| 2026-12-29 | Fixes for the review's seven findings and the five CI test failures; verification above | — |
 
 ## Known limitations
 
@@ -78,6 +80,8 @@ The Bash guard judges a command string. It does not cover these categories:
 * Environment or option settings that change which program runs or which repository is used.
 * Some Git features that launch other programs.
 * File writes through tools or bulk copies it does not model.
+* Code that an interpreter reads from a pipe or a script file, and commands embedded in the
+  scripting language of text tools.
 * Indirect reads of secrets, and behaviour on remote machines.
 * Platform differences: pager settings specific to macOS are not guarded (deferred, the target is
   Linux), and path matching assumes a case-sensitive filesystem.
@@ -89,10 +93,18 @@ These hooks provide defence in depth, not isolation. Stronger protection require
 permissions, sandboxing and appropriate controls at external execution boundaries. Remote systems
 require their own protections.
 
+## CI on PR #15 (first run, 2026-12-28, before these fixes)
+
+| Check | Result |
+|---|---|
+| CodeQL, gitleaks (full history), Akesis Semgrep rules, Trivy validator image, frontend | passed |
+| Lint, type check and test | 5 failed, 2766 passed. Four hook timing tests measured coverage tracing; one assumed Git's default pager is `less` (Debian and Ubuntu use `pager`). Both fixed |
+| Trivy filesystem | failed: 8 high or critical findings in `uv.lock` and `web/package-lock.json`, which this branch does not change |
+
 ## Not run and open
 
-* Secret, dependency, container and Semgrep scans. The two new workflows have never run on GitHub;
-  the first run is the baseline.
+* CI has not run on the 2026-12-29 fixes.
+* The dependency findings above need an upgrade on `main`; they are not suppressed here.
 * Live checks: the Edit/Write hook (check `/hooks`, then confirm a harmless edit to
   `.claude/settings.json` is denied), the approval dialog, `/status` and `/tasks`.
 * ADR-0013 is accepted but not implemented on this branch; review rules that depend on it are marked

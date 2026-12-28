@@ -64,6 +64,40 @@ SPAWNING_CODE = re.compile(
 SHELLS = frozenset("sh bash zsh dash ksh fish".split())
 # Programs judged on their own; an unknown program whose arguments start one of them may run it.
 GUARDED = frozenset("git gh rm docker docker-compose podman ssh".split()) | SHELLS
+# Global options. An option that is not listed asks: it may take a value, and reading that value
+# as the subcommand would hide what really runs.
+GIT_VALUED = frozenset("-C -c --git-dir --work-tree --namespace --config-env --attr-source".split())
+GIT_FLAGS = frozenset(
+    "-v --version -h --help --exec-path --html-path --man-path --info-path -p --paginate -P "
+    "--no-pager --no-replace-objects --no-lazy-fetch --no-optional-locks --no-advice --bare "
+    "--literal-pathspecs --glob-pathspecs --noglob-pathspecs --icase-pathspecs".split()
+)
+DOCKER_VALUED = frozenset(
+    "--context -c --host -H --config --log-level -l --tlscacert --tlscert --tlskey".split()
+)
+DOCKER_FLAGS = frozenset("-D --debug --tls --tlsverify -v --version --help".split())
+GH_API_VALUED = frozenset(
+    "--method --header --field --raw-field --input --jq --template --preview --cache "
+    "--hostname".split()
+)
+GH_API_FLAGS = frozenset("--include --paginate --slurp --silent --verbose --help".split())
+GH_API_LETTERS = {
+    "X": "--method",
+    "H": "--header",
+    "F": "--field",
+    "f": "--raw-field",
+    "q": "--jq",
+    "t": "--template",
+    "p": "--preview",
+}
+# awk program text, string literals removed: system(), a pipe to or from a command, a coprocess.
+AWK_SPAWNS = re.compile(r"\bsystem\s*\(|\|\s*getline|\|&|\bprintf?\b[^;}\n]*(?<!\|)\|(?!\|)")
+AWK_STRING = re.compile(r'"((?:\\.|[^"\\\n])*)"')
+# pytest and mypy options that write files or directories.
+TEST_WRITES = re.compile(
+    r"^(--junit-?xml|--basetemp|--log-file|--cache-dir|--result-log|--report-log|--cov-report"
+    r"|--[a-z-]+-report|-o)"
+)
 # Programs that only print or search their arguments, never run them.
 INERT = frozenset(
     "echo printf grep egrep fgrep rg man which type whereis whatis apropos help".split()
@@ -383,7 +417,11 @@ def _git(words: list[Word]) -> Verdict:
     config_ask: Verdict = None
     while at < len(words) and words[at].text.startswith("-"):
         option = words[at].text
-        valued = option in ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env")
+        valued = option in GIT_VALUED
+        name = option.split("=", 1)[0]
+        attached = "=" in option and (name in GIT_VALUED or name in ("--exec-path", "--list-cmds"))
+        if not (valued or option in GIT_FLAGS or attached):
+            return "ask", f"Unrecognised git option `{option[:40]}`; the command cannot be judged."
         if option in ("-c", "--config-env") and at + 1 < len(words):
             config_ask = _worst(config_ask, _git_override(words[at + 1].text))
         elif option.startswith("--exec-path="):
@@ -685,29 +723,51 @@ def _gh(words: list[Word]) -> Verdict:
     if args[:1] in (["secret"], ["variable"]) and args[1:2] not in (["list"], ["get"]):
         return "ask", f"gh {args[0]} changes repository configuration."
     if args[:1] == ["api"]:
-        return _gh_api([w.text for w in words[1:]], args)
+        return _gh_api([w.text for w in words[1:]])
     if any(w.dynamic for w in words[1:3]):
         return "ask", "The gh subcommand is built by shell expansion."
     return None
 
 
-def _gh_api(texts: list[str], args: list[str]) -> Verdict:
-    """`gh api`: GET reads are allowed; anything that writes, or a GraphQL mutation, asks."""
+def _gh_api(texts: list[str]) -> Verdict:
+    """`gh api`: GET reads are allowed; anything that writes, or a GraphQL mutation, asks.
+    Flags are parsed as gh parses them (`-fk=v`, `-iXPUT`); an unrecognised one asks."""
     method = ""
     values: list[str] = []  # -f/-F/--field/--raw-field values, and --input
-    for at, text in enumerate(texts):
-        value = texts[at + 1] if at + 1 < len(texts) else ""
-        if text in ("-X", "--method"):
+    positional: list[str] = []
+    at = 0
+    while at < len(texts):
+        text = texts[at]
+        at += 1
+        flag, value = "", None
+        if text.startswith("--") and len(text) > 2:
+            flag, separator, attached = text.partition("=")
+            if flag in GH_API_FLAGS:
+                continue
+            if flag not in GH_API_VALUED:
+                return "ask", f"Unrecognised gh api flag `{flag[:40]}`."
+            value = attached if separator else None
+        elif text.startswith("-") and len(text) > 1:
+            letters = text[1:].lstrip("i")  # -i (--include) takes no value and may be clustered
+            if not letters:
+                continue
+            if letters[0] not in GH_API_LETTERS:
+                return "ask", f"Unrecognised gh api flag `{text[:40]}`."
+            flag = GH_API_LETTERS[letters[0]]
+            value = letters[1:].removeprefix("=") or None
+        else:
+            positional.append(text)
+            continue
+        if value is None:
+            value = texts[at] if at < len(texts) else ""
+            at += 1
+        if flag == "--method":
             method = value.upper()
-        elif text.startswith("-X") and len(text) > 2:  # -XPUT
-            method = text[2:].upper()
-        elif text.startswith("--method="):
-            method = text.split("=", 1)[1].upper()
-        elif text in ("-f", "-F", "--field", "--raw-field", "--input"):
-            values.append(value if text != "--input" else "@input")
-        elif text.startswith(("--field=", "--raw-field=", "--input=")):
-            values.append(text.split("=", 1)[1])
-    if args[1:2] == ["graphql"]:
+        elif flag in ("--field", "--raw-field"):
+            values.append(value)
+        elif flag == "--input":
+            values.append("@input")
+    if positional[1:2] == ["graphql"]:
         query = " ".join(values)
         if (
             "=@" in query
@@ -765,8 +825,18 @@ def _run(words: list[Word], command: Command, depth: int) -> Verdict:
             if re.fullmatch(r"-[a-zA-Z]*[ceEr]", arg) and SPAWNING_CODE.search(args[at + 1]):
                 return "ask", f"{name} one-liner may run commands or read files unseen here."
         return _inline_code(name, args, command)
-    if name in ("awk", "gawk", "mawk") and any(HOOK_CODE.search(a) for a in args):
-        return "ask", f"{name} programs can write files; this one names the hook configuration."
+    if name in ("awk", "gawk", "mawk"):
+        if any(HOOK_CODE.search(a) for a in args):
+            return "ask", f"{name} programs can write files; this one names the hook configuration."
+        for arg in args:
+            if AWK_SPAWNS.search(AWK_STRING.sub("S", arg)):
+                return "ask", f"{name} program runs a command."
+            if any(_secret_path(s) for s in AWK_STRING.findall(arg)):
+                return "ask", f"{name} program names a secrets file."
+    if name == "rg" and any(a.split("=", 1)[0] in ("--pre", "--hostname-bin") for a in args):
+        return "ask", "This rg option runs another program."
+    if name == "man" and any(re.match(r"-[a-zA-Z]*[PH]|--pager|--html", a) for a in args):
+        return "ask", "This man option runs another program."
     if name in UNPACKERS:
         return _unpack(name, words, command)
     if name == "rm":
@@ -783,16 +853,21 @@ def _run(words: list[Word], command: Command, depth: int) -> Verdict:
 def _inline_code(name: str, args: list[str], command: Command) -> Verdict:
     """Code given to an interpreter (-c, -e, a heredoc, a pipe) that can write the hooks."""
     code = list(command.heredocs)
+    flags = "cepEr" if name == "node" else "ceEr"  # `node -p CODE` evaluates; `perl -p` does not
     for at, arg in enumerate(args):
-        if re.fullmatch(r"-[a-zA-Z]*[ceEr]|--eval", arg):
+        if re.fullmatch(rf"-[a-zA-Z]*[{flags}]|--eval|--print", arg):
             code += args[at + 1 : at + 2]
-        elif arg.startswith(("-c", "-e", "--eval=")):
+        elif arg.startswith(("-c", "-e", "--eval=", "--print=")):
             code.append(arg)
         if arg == "-m" and args[at + 1 : at + 2] in (["tarfile"], ["zipfile"]):
             if any(a.startswith(("-e", "--extract")) for a in args[at + 2 :]):
                 return "ask", f"{name} -m {args[at + 1]} unpacks files this guard cannot see."
     if any(HOOK_CODE.search(c) or ARCHIVE_CODE.search(c) for c in code):
         return "ask", f"{name} code names the hook configuration or unpacks an archive."
+    # In Python, JavaScript and Lua a backtick runs nothing (docstrings, template literals).
+    quoting = name.startswith(("python", "node", "lua"))
+    if any(SPAWNING_CODE.search(c.replace("`", "") if quoting else c) for c in code):
+        return "ask", f"{name} code may run commands or read files unseen here."
     if command.piped and _CONTEXT["mention"] and all(a.startswith("-") for a in args):
         return "ask", f"{name} runs piped code in a command that names .claude."
     return None
@@ -893,7 +968,12 @@ def _find_delete(words: list[Word]) -> Verdict:
     confident = narrows and not blocked  # further tests are ANDed: they only narrow more
     unsure = not confident and (blocked or bool(FIND_UNSURE & set(before)))
     worst: Verdict = None
-    for start in starts or [Word(".")]:
+    expanded_starts: list[Word] = []
+    for word in starts or [Word(".")]:
+        expanded, verdict = _expanded(word)
+        expanded_starts += expanded
+        worst = _worst(worst, verdict)
+    for start in expanded_starts:
         path = os.path.normpath(os.path.join(_CONTEXT["cwd"], start.text))
         if path == _CONTEXT["workspace"] + "/.claude":
             worst = _worst(worst, ("ask", "find -delete in .claude can delete the hooks."))
@@ -991,8 +1071,20 @@ def _rm(words: list[Word]) -> Verdict:
             targets.append(word)
     worst: Verdict = None
     for word in targets:
-        worst = _worst(worst, _rm_target(word, recursive))
+        expanded, verdict = _expanded(word)
+        worst = _worst(worst, verdict, *[_rm_target(w, recursive) for w in expanded])
     return worst
+
+
+def _expanded(word: Word) -> tuple[list[Word], Verdict]:
+    """The words an unquoted `{a,b}` stands for, and a question when they cannot all be listed."""
+    if not word.dynamic or not BRACE.search(word.text):
+        return [word], None
+    texts = _braces(word.text)
+    words = [Word(text, True) for text in texts if text]
+    if len(texts) >= BRACE_LIMIT or any(BRACE.search(text) for text in texts):
+        return words, ("ask", f"`{word.text[:60]}` has brace expansions that cannot be checked.")
+    return words, None
 
 
 def _rm_target(word: Word, recursive: bool) -> Verdict:
@@ -1066,9 +1158,17 @@ def _guard_files(command: Command, name: str, words: list[Word]) -> Verdict:
     worst: Verdict = None
     if name in COPIERS | DELETERS and any(a.rstrip("/").endswith("/.claude") for a in args):
         worst = "ask", f"{name} of a .claude directory can replace the hooks."
-    for word in command.words:
+    targets: list[tuple[Word, Word]] = []  # (word as written, each word it expands to)
+    expands = name in DELETERS | COPIERS
+    for written in command.words:
+        expanded, verdict = _expanded(written) if expands else ([written], None)
+        worst = _worst(worst, verdict)
+        for one in expanded:
+            listed = one is not written and not re.search(r"[$`*?\[]", one.text)
+            targets.append((written, Word(one.text, False, written.redirect) if listed else one))
+    for written, word in targets:
         text = word.text
-        reader = reads or word is script
+        reader = reads or written is script
         if word.redirect:
             reader = False
         if word.dynamic:
@@ -1077,7 +1177,7 @@ def _guard_files(command: Command, name: str, words: list[Word]) -> Verdict:
             continue
         if not reader:
             worst = _worst(worst, _linked_write(text, word.redirect, writer))
-        within = inside and (word.redirect or word is not words[0])
+        within = inside and (word.redirect or written is not words[0])
         if not (".git" in text or ".claude" in text or within or moved and "settings" in text) and (
             not (moved and text.endswith(("guard_bash.py", "guard_edit.py")))
         ):
@@ -1157,6 +1257,8 @@ def _reads_guard(name: str, words: list[Word], args: list[str]) -> tuple[bool, W
         for a in args
     ):
         return False, None
+    if name in ("pytest", "mypy") and any(TEST_WRITES.match(a) for a in args):
+        return False, None
     if name == "ruff":  # `ruff check --fix` and `ruff format` (without --check/--diff) write
         fixes = any(a.startswith(("--fix", "--unsafe-fixes")) for a in args)
         formats = "format" in args and not {"--check", "--diff"} & set(args)
@@ -1164,7 +1266,7 @@ def _reads_guard(name: str, words: list[Word], args: list[str]) -> tuple[bool, W
     if name == "git":
         at = 0
         while at < len(args) and args[at].startswith("-"):
-            at += 2 if args[at] in ("-C", "-c", "--git-dir", "--work-tree") else 1
+            at += 2 if args[at] in GIT_VALUED else 1
         return at >= len(args) or args[at] in GIT_READS, None
     return name in READERS, None
 
@@ -1214,8 +1316,10 @@ def _docker(name: str, args: list[str]) -> Verdict:
     at = 0  # an index: slicing per option was quadratic
     while at < len(args) and args[at].startswith("-"):  # global: --context, -H/--host, --config …
         option = args[at].split("=", 1)[0]
+        if option not in DOCKER_VALUED | DOCKER_FLAGS:
+            return "ask", f"Unrecognised {name} option `{option[:40]}`; it cannot be judged."
         remote = remote or option in ("--context", "-c", "--host", "-H")
-        valued = "=" not in args[at] and option in ("--context", "-c", "--host", "-H", "--config")
+        valued = "=" not in args[at] and option in DOCKER_VALUED
         at += 2 if valued else 1
     args = args[at:]
     if args[:1] == ["container"]:
@@ -1290,7 +1394,7 @@ def _secret_glob(command: Command) -> Verdict:
         expansions = _braces(word.text)
         if len(expansions) >= BRACE_LIMIT:
             return "ask", f"`{word.text[:60]}` has too many brace expansions to check."
-        for text in expansions:
+        for text in [part for one in expansions for part in _secret_parts(one)]:
             name = text.rsplit("/", 1)[-1]
             if SECRET_FILE.search(text):  # `.{env,x}` expands to `.env`
                 return (
@@ -1337,8 +1441,22 @@ def _secret_path(text: str) -> bool:
     return bool(SECRET_FILE.search(norm) or PROC_ENVIRON.search(norm))
 
 
+def _secret_parts(text: str) -> list[str]:
+    """Where a word can name a file: itself, after `=` `;` `,` (`--file=P`, `f=@P;type=x`), after
+    a short option (`-d@P`), without a leading `@` or `<`. `--exclude=.env` names it to skip it."""
+    if text.startswith(("--exclude", "--ignore")):
+        return []
+    if text[:1] not in ("-", "@", "<") and "=" not in text and ";" not in text and "," not in text:
+        return [text]  # nearly every word: the commands near the length limit stay fast
+    parts = [text, *re.split(r"[=;,]", text)]
+    if text.startswith("-") and not text.startswith("--"):
+        cluster = re.match(r"-[a-zA-Z]*", text)  # `-sT.env`, `-sd@.env`
+        parts += [text[2:], text[cluster.end() if cluster else 1 :], text.partition("@")[2]]
+    return [part.lstrip("@<") for part in parts]
+
+
 def _command(command: Command, depth: int) -> Verdict:
-    if any(_secret_path(w.text) for w in command.words):
+    if any(_secret_path(part) for w in command.words for part in _secret_parts(w.text)):
         return "deny", "Never read or print a secrets file (.env, private key, credentials)."
     if _CONTEXT["moved"] and any(w.text in ("environ", "./environ") for w in command.words):
         return "ask", "`environ` after a directory change may be /proc/<pid>/environ."
