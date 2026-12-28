@@ -7,6 +7,7 @@ credentials exist anywhere in this file (the client ID and secret below are synt
 import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -536,7 +537,9 @@ async def test_members_cannot_escalate_roles(
                         WorkspaceMembershipModel.workspace_id == team
                     )
                 )
-            ).all()
+            )
+            .tuples()
+            .all()
         )
     assert roles == {owner.user_id: "owner", admin.user_id: "admin", viewer.user_id: "approver"}
 
@@ -879,7 +882,9 @@ def _mock_installation_flow(
     return routes
 
 
-def _org_membership(role: str, *, org_id: int = ORG_ACCOUNT, user_id: int = USER_ACCOUNT) -> dict:
+def _org_membership(
+    role: str, *, org_id: int = ORG_ACCOUNT, user_id: int = USER_ACCOUNT
+) -> dict[str, Any]:
     return {
         "state": "active",
         "role": role,

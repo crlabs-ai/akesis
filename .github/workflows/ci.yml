@@ -72,7 +72,7 @@ jobs:
         run: uv run ruff format --check .
 
       - name: Run MyPy static type analysis
-        run: uv run mypy src
+        run: uv run mypy .
 
       - name: Build the validator image
         run: docker build -f docker/Dockerfile.validator -t akesis-validator:v1 docker
