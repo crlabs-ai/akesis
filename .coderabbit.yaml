@@ -1,0 +1,117 @@
+# CodeRabbit PR review configuration (docs/engineering/security-tooling.md, "CodeRabbit").
+# Inert until a maintainer installs the CodeRabbit GitHub App for this repository.
+# CodeRabbit reviews and comments only: it never approves, commits, fixes or merges.
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+
+language: en-GB
+tone_instructions: >-
+  Senior security-minded reviewer. Report only defects with evidence: severity, file:line,
+  failing scenario, suggested test. No praise, no style nits, no repeated comments.
+early_access: false
+
+reviews:
+  profile: assertive
+  request_changes_workflow: false
+  auto_approvals:
+    enabled: false
+  high_level_summary: true
+  review_status: true
+  collapse_walkthrough: true
+  sequence_diagrams: false
+  poem: false
+  abort_on_close: true
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches: ["main"]
+  # No automated code changes of any kind.
+  finishing_touches:
+    unit_tests:
+      enabled: false
+    autofix:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false
+    simplify:
+      enabled: false
+  path_filters:
+    - "!web/package-lock.json"
+    - "!uv.lock"
+    - "!web/e2e/**/*.png"
+    - "!web/public/**"
+    - "!.gitleaksignore"
+  path_instructions:
+    - path: "**/*"
+      instructions: |
+        Akesis is an AI-assisted CI/CD remediation platform. Authority: AGENTS.md, then ADRs in
+        docs/06-decisions/. For every finding give: severity (critical/high/medium/low), exact
+        file:line, a concrete failing or exploit scenario, and the test that would catch it.
+        Flag hidden scope expansion (changes unrelated to the PR's stated purpose).
+        Blocking invariants: require_verified_provenance() stays unconditional (ADR-0010); no
+        automatic merge or deploy; no secrets, tokens, cookies or payloads in logs or responses.
+    - path: "src/**/*.py"
+      instructions: |
+        Python 3.12, async SQLAlchemy 2, FastAPI, strict mypy. Check: tenant reads go through
+        `Scope` / tenancy.authorize() and filter by WorkspaceScope (404 non-member, 403 role);
+        workspace_id never from a payload; installation ownership for history comes from the
+        immutable installation-link generation (ADR-0013, pending: not yet implemented, so apply only
+        to code that adds it); installation tokens only inside the
+        approved GitHub client boundary with narrow permissions; no database transaction held
+        across network I/O; bounded timeouts and retries; FOR UPDATE SKIP LOCKED claims; SQL
+        only with bound parameters; state-changing routes keep CSRF protection.
+    - path: "src/packages/database/**"
+      instructions: |
+        Check constraint coverage, composite ownership foreign keys, nullable-together ownership
+        columns, database-clock timestamps, and that models match the Alembic migrations.
+    - path: "alembic/versions/**"
+      instructions: |
+        PostgreSQL 16. Alembic runs all pending revisions in one transaction. Check lock levels
+        and duration, the lock_timeout run note, NOT VALID + VALIDATE for FKs, old-code
+        compatibility, honest downgrade(), idempotent backfills that never guess ownership, and
+        that upgrade() never drops/disables integrity triggers or akesis_* functions (ADR-0013, pending implementation).
+    - path: "tests/**"
+      instructions: |
+        Check that each test would fail if the code were wrong: specific exception type and
+        cause (SQLSTATE + constraint; the tests/support/pgdb.py helper is not available on this
+        branch), status and body code, no
+        pytest.raises(Exception). Races forced deterministically. Database tests use a disposable
+        database only. Report tests that pass for the wrong reason.
+    - path: "web/src/**/*.{ts,tsx}"
+      instructions: |
+        React + TypeScript strict. Preserve real API integrations; no fabricated data. Incident
+        lists must not fetch diffs (detail route only). Check XSS sinks, credentials only via the
+        HttpOnly session cookie, X-Akesis-CSRF on state-changing calls, workspace switching never
+        leaking another workspace's cached data.
+    - path: ".github/workflows/**"
+      instructions: |
+        Least-privilege permissions, third-party actions pinned to commit SHAs, no secrets
+        exposed to pull_request workflows, no pull_request_target with checkout of PR code, no
+        untrusted event fields interpolated into run: scripts.
+  tools:
+    # CI already runs these; duplicate comments add noise.
+    ruff:
+      enabled: false
+    semgrep:
+      enabled: false
+    gitleaks:
+      enabled: false
+    github-checks:
+      enabled: true
+    actionlint:
+      enabled: true
+    hadolint:
+      enabled: true
+    shellcheck:
+      enabled: true
+
+chat:
+  auto_reply: true
+
+knowledge_base:
+  opt_out: false
+  web_search:
+    enabled: false
+  learnings:
+    scope: local

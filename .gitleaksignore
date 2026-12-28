@@ -1,0 +1,31 @@
+# Reviewed gitleaks false positives (docs/engineering/security-tooling.md, "False positives").
+# Each line is one exact finding: commit:file:rule:line. All are synthetic sentinels used by
+# redaction and secret-isolation tests (e.g. AKIAQWERTY..., AIzaSyProdK..., prod_slack_...);
+# none is a live credential. Reviewed 2026-12-09. Never add a path-wide or rule-wide ignore here.
+249f85f3460bc63312e6c7d9e3f37e097d35df59:tests/integration/test_diagnosis_evidence.py:private-key:290
+359de8e51083b15470b0484cdd080cda603e6f21:tests/unit/test_read_api_security.py:generic-api-key:292
+359de8e51083b15470b0484cdd080cda603e6f21:tests/unit/test_read_api_security.py:generic-api-key:295
+41b1c590796645949bca6bee288c1878ced7fd66:tests/unit/test_api_docker_isolation.py:generic-api-key:105
+41b1c590796645949bca6bee288c1878ced7fd66:tests/unit/test_api_docker_isolation.py:generic-api-key:108
+4e5030093cbea138723cadc663a9a7adc9f9154d:tests/unit/test_api_docker_isolation.py:generic-api-key:127
+5029af98d214753ba779182c37dc8fc1ce5ffdea:tests/unit/test_redaction.py:aws-access-token:137
+5029af98d214753ba779182c37dc8fc1ce5ffdea:tests/unit/test_redaction.py:aws-access-token:138
+5029af98d214753ba779182c37dc8fc1ce5ffdea:tests/unit/test_redaction.py:aws-access-token:223
+5029af98d214753ba779182c37dc8fc1ce5ffdea:tests/unit/test_redaction.py:aws-access-token:331
+5029af98d214753ba779182c37dc8fc1ce5ffdea:tests/unit/test_redaction.py:generic-api-key:329
+5029af98d214753ba779182c37dc8fc1ce5ffdea:tests/unit/test_redaction.py:generic-api-key:330
+5029af98d214753ba779182c37dc8fc1ce5ffdea:tests/unit/test_redaction.py:generic-api-key:350
+5029af98d214753ba779182c37dc8fc1ce5ffdea:tests/unit/test_redaction.py:jwt:141
+5029af98d214753ba779182c37dc8fc1ce5ffdea:tests/unit/test_redaction.py:jwt:227
+5029af98d214753ba779182c37dc8fc1ce5ffdea:tests/unit/test_redaction.py:jwt:332
+5029af98d214753ba779182c37dc8fc1ce5ffdea:tests/unit/test_redaction.py:private-key:232
+5029af98d214753ba779182c37dc8fc1ce5ffdea:tests/unit/test_redaction.py:private-key:245
+5029af98d214753ba779182c37dc8fc1ce5ffdea:tests/unit/test_redaction.py:private-key:283
+95df7389dd9f06cc3f1dcc0f09c059c137e754c0:tests/unit/test_gemini_client.py:generic-api-key:259
+a0b39bc75221f18e3ad2ace545767653470cc771:tests/unit/test_read_api_security.py:generic-api-key:220
+a0b39bc75221f18e3ad2ace545767653470cc771:tests/unit/test_read_api_security.py:generic-api-key:222
+a0b39bc75221f18e3ad2ace545767653470cc771:tests/unit/test_read_api_security.py:generic-api-key:242
+a0b39bc75221f18e3ad2ace545767653470cc771:tests/unit/test_read_api_security.py:generic-api-key:259
+a0b39bc75221f18e3ad2ace545767653470cc771:tests/unit/test_read_api_security.py:generic-api-key:261
+abd11bb935de6894ee059a9e588cb0a0b32769f7:tests/unit/test_redaction.py:private-key:302
+e131c1d57b37aec2f81400f84d1a8365cd94dab0:tests/unit/test_workflow_logs.py:aws-access-token:488
