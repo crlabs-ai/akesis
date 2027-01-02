@@ -39,7 +39,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import httpx
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -47,6 +46,7 @@ from src.packages.database import approval_jobs, log_jobs, remediation_jobs
 from src.packages.database.models import PipelineModel, WebhookEventModel
 from src.packages.database.webhook_events import WebhookEventRepository
 from src.packages.sdk.github_app_auth import GitHubAppAuth
+from src.packages.sdk.github_http import installation_client
 from src.packages.shared.logging import get_logger
 from src.packages.shared.models import FailureContext, PipelineStatus, WorkflowRunConclusion
 from src.packages.shared.persisted_provenance import ProvenanceRejected, verify_context_provenance
@@ -323,8 +323,10 @@ class RetryWorker:
                 return
         try:
             async with asyncio.timeout(config.deadline_seconds):
-                async with httpx.AsyncClient(
-                    base_url=self._config.github_api_url, timeout=30.0
+                async with installation_client(
+                    token.installation_id,
+                    sessions=self._sessions,
+                    base_url=self._config.github_api_url,
                 ) as api:
                     auth = GitHubAppAuth(
                         self._config.github_app_id, self._config.github_app_private_key, client=api
@@ -716,8 +718,10 @@ class RetryWorker:
             # One deadline bounds every GitHub request in this verification. It is shorter than the
             # stale-claim window, so a live verification is never reclaimed while still running.
             async with asyncio.timeout(self._config.verification_deadline_seconds):
-                async with httpx.AsyncClient(
-                    base_url=self._config.github_api_url, timeout=30.0
+                async with installation_client(
+                    payload["installation"]["id"],
+                    sessions=self._sessions,
+                    base_url=self._config.github_api_url,
                 ) as api:
                     app_auth = GitHubAppAuth(
                         self._config.github_app_id,

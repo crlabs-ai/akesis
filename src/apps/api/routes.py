@@ -8,7 +8,6 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import parse_qs
 
-import httpx
 from fastapi import (
     APIRouter,
     BackgroundTasks,
@@ -28,6 +27,7 @@ from src.packages.database.repositories import IncidentRepository, PipelineRepos
 from src.packages.database.session import get_db_session
 from src.packages.database.webhook_events import DeliveryConflictError, WebhookEventRepository
 from src.packages.sdk.github_app_auth import GitHubAppAuth
+from src.packages.sdk.github_http import installation_client
 from src.packages.sdk.slack_client import verify_slack_signature
 from src.packages.shared.approval_service import (
     ApprovalNotFoundError,
@@ -372,7 +372,10 @@ async def handle_github_webhook(
     try:
         # One deadline bounds every GitHub request in this verification (see ADR-0010).
         async with asyncio.timeout(active_settings.webhook_verification_deadline_seconds):
-            async with httpx.AsyncClient(base_url="https://api.github.com", timeout=30.0) as api:
+            installation = payload.get("installation")
+            # Not an integer installation ID: the verifier rejects it before any request.
+            installation_id = installation.get("id") if isinstance(installation, dict) else None
+            async with installation_client(installation_id or 0) as api:
                 app_auth = GitHubAppAuth(
                     active_settings.github_app_id,
                     active_settings.github_app_private_key,

@@ -62,6 +62,7 @@ from tests.integration.test_retry_worker_postgres import (
     _seed,
     private_key,  # noqa: F401 - fixture
 )
+from tests.support.installations import ensure_linked
 from tests.support.tenancy import reset_identity, seed_approver_workspace
 from tests.unit.test_worker_db_role import EXPECTED, UPDATE_COLUMNS
 
@@ -513,6 +514,7 @@ async def test_a_worker_tick_verifies_admits_fetches_logs_and_holds(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await _park_leftovers(owner)
+    await ensure_linked(SEEDED_INSTALLATION_ID)
     seeded = await seed_incident("valid")
     approval_id = seeded.approval.approval_id
     async with owner() as db:

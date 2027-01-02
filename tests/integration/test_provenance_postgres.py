@@ -29,6 +29,14 @@ from src.packages.shared.config import Settings, settings
 from src.packages.shared.models import FailureContext, PipelineStatus
 from src.packages.shared.provenance_recovery import recover_historical_provenance
 from src.packages.shared.workflow_provenance import WorkflowRunProvenanceVerifier
+from tests.support.installations import ensure_linked
+
+
+@pytest.fixture(autouse=True)
+async def _linked_installation() -> None:
+    """The guard refuses GitHub calls for an installation nobody linked."""
+    await ensure_linked(404)
+    await ensure_linked(405)
 
 
 @pytest.fixture

@@ -32,6 +32,7 @@ from src.packages.database.webhook_events import (
     WebhookEventRepository,
 )
 from src.packages.shared.config import Settings, settings
+from tests.support.installations import ensure_linked
 
 MAX_ATTEMPTS = 5
 
@@ -58,6 +59,8 @@ async def _seed(
     database: async_sessionmaker[AsyncSession], delivery_id: str, **values: object
 ) -> None:
     """Insert a delivery and overwrite selected state to model a precise starting point."""
+    if installation_id := values.get("installation_id"):
+        await ensure_linked(int(str(installation_id)), database)
     async with database() as db:
         async with db.begin():
             await WebhookEventRepository(db).register(delivery_id, "a" * 64, "workflow_run")
@@ -340,6 +343,7 @@ async def test_full_ladder_exhausts_after_five_attempts_and_stops_calling_github
     run_id = int(datetime.now(UTC).timestamp() * 1_000_000)
     delivery_id = _unique("test-ladder")
     installation_id = 501
+    await ensure_linked(installation_id)
     api = respx.get(f"https://api.github.com/app/installations/{installation_id}").respond(
         429, headers={"retry-after": "5"}
     )
@@ -387,6 +391,7 @@ async def test_early_redelivery_is_refused_with_retry_after_and_no_github_call(
     run_id = int(datetime.now(UTC).timestamp() * 1_000_000)
     delivery_id = _unique("test-early-detail")
     installation_id = 502
+    await ensure_linked(installation_id)
     api = respx.get(f"https://api.github.com/app/installations/{installation_id}").respond(
         429, headers={"retry-after": "120"}
     )
@@ -419,6 +424,7 @@ async def test_concurrent_due_redeliveries_verify_exactly_once(
     run_id = int(datetime.now(UTC).timestamp() * 1_000_000)
     delivery_id = _unique("test-concurrent-due")
     installation_id = 503
+    await ensure_linked(installation_id)
     api = respx.get(f"https://api.github.com/app/installations/{installation_id}").respond(
         429, headers={"retry-after": "5"}
     )
@@ -461,6 +467,7 @@ async def test_provider_delay_beyond_ceiling_is_a_visible_hold_at_the_route(
     run_id = int(datetime.now(UTC).timestamp() * 1_000_000)
     delivery_id = _unique("test-route-hold")
     installation_id = 504
+    await ensure_linked(installation_id)
     api = respx.get(f"https://api.github.com/app/installations/{installation_id}").respond(
         429, headers={"retry-after": "90000"}
     )
@@ -529,6 +536,7 @@ async def test_route_failure_then_worker_completes_verification_end_to_end(
     run_id = int(datetime.now(UTC).timestamp() * 1_000_000)
     delivery_id = _unique("test-e2e")
     installation_id = 505
+    await ensure_linked(installation_id)
     sha = "c" * 40
     transient = respx.get(f"https://api.github.com/app/installations/{installation_id}").respond(
         429, headers={"retry-after": "5"}
