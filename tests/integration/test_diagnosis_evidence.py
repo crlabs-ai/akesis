@@ -44,6 +44,13 @@ from tests.integration.test_workflow_log_worker import (  # noqa: F401
     private_key,
     public_dns,
 )
+from tests.support.installations import ensure_linked
+
+
+@pytest.fixture(autouse=True)
+async def _linked_installation() -> None:
+    """The guard refuses GitHub calls for an installation nobody linked."""
+    await ensure_linked(42)
 
 
 class RecordingLLM:

@@ -7,7 +7,6 @@ membership check; role rules live in `workspace_service`, not here.
 from datetime import datetime
 from typing import Any
 
-import httpx
 from fastapi import APIRouter, Depends, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -21,6 +20,7 @@ from src.apps.api.auth import (
     require_csrf,
 )
 from src.packages.sdk.github_app_auth import GitHubAppAuth, GitHubAppAuthenticationError
+from src.packages.sdk.github_http import account_client, installation_client
 from src.packages.shared import auth_service, workspace_service
 from src.packages.shared.auth_service import AuthError
 from src.packages.shared.config import Settings
@@ -180,7 +180,7 @@ async def invite(
     if not can_assign(scope.role, body.role):
         raise auth_http_error(WorkspaceError("insufficient_role", 403))
     token = await _call(auth_service.github_user_token(db, _settings(request), user.session_id))
-    async with httpx.AsyncClient(base_url=GITHUB_API, timeout=15.0) as api:
+    async with account_client(base_url=GITHUB_API) as api:
         target = await _call(workspace_service.resolve_github_user(api, token, body.github_login))
     row = await _call(workspace_service.invite(db, scope, target, body.role))
     return InvitationView(**row)
@@ -210,32 +210,46 @@ async def accept_invitation(invitation_id: str, user: SignedIn, db: DbSession) -
 async def _accessible(request: Request, user: SignedIn, db: DbSession) -> list[dict[str, Any]]:
     settings = _settings(request)
     token = await _call(auth_service.github_user_token(db, settings, user.session_id))
-    async with httpx.AsyncClient(base_url=GITHUB_API, timeout=15.0) as api:
+    async with account_client(base_url=GITHUB_API) as api:
         rows: list[dict[str, Any]] = await _call(
             workspace_service.user_installations(api, token, settings.github_app_id)
         )
     return rows
 
 
-async def _repositories(request: Request, installation_id: int) -> list[dict[str, Any]]:
+_INSTALLATION_ERRORS = {
+    "installation_suspended": ("installation_suspended", 409),
+    "installation_unlinked": ("installation_not_found", 404),
+    "installation_guard_unavailable": ("installation_state_unavailable", 503),
+}
+
+
+async def _repositories(
+    request: Request, installation_id: int, *, linked: bool = False
+) -> list[dict[str, Any]]:
     """Repositories listed by an App-issued, metadata-only installation token. Issuing it
     verifies with the App JWT that the installation belongs to this App and is not suspended."""
     settings = _settings(request)
     if settings.github_app_id <= 0 or not settings.github_app_private_key.strip():
         raise auth_http_error(WorkspaceError("github_app_not_configured", 503))
-    async with httpx.AsyncClient(base_url=GITHUB_API, timeout=15.0) as api:
+    client = (
+        installation_client(installation_id, timeout=15.0)
+        if linked
+        else account_client(base_url=GITHUB_API)
+    )
+    async with client as api:
         try:
             token = await GitHubAppAuth(
                 settings.github_app_id, settings.github_app_private_key, client=api
             ).installation_token(installation_id, permissions={"metadata": "read"})
+            rows: list[dict[str, Any]] = await _call(
+                workspace_service.installation_repositories(api, token.token)
+            )
         except GitHubAppAuthenticationError as error:
-            code = "installation_suspended" if error.code == "installation_suspended" else None
-            raise auth_http_error(
-                WorkspaceError(code or "installation_not_verified", 409 if code else 502)
-            ) from None
-        rows: list[dict[str, Any]] = await _call(
-            workspace_service.installation_repositories(api, token.token)
-        )
+            code, status_code = _INSTALLATION_ERRORS.get(
+                error.code, ("installation_not_verified", 502)
+            )
+            raise auth_http_error(WorkspaceError(code, status_code)) from None
     return rows
 
 
@@ -270,7 +284,7 @@ async def link_installation(
     membership = None
     if installation["account_type"] == "Organization":
         token = await _call(auth_service.github_user_token(db, _settings(request), user.session_id))
-        async with httpx.AsyncClient(base_url=GITHUB_API, timeout=15.0) as api:
+        async with account_client(base_url=GITHUB_API) as api:
             membership = await _call(
                 workspace_service.org_membership(api, token, installation["account_login"])
             )
@@ -302,7 +316,9 @@ async def sync_installation(
     linked = await workspace_service.linked_installation(db, scope, installation_id)
     if linked is None:
         raise auth_http_error(WorkspaceError("installation_not_found", 404))
-    repositories = await _repositories(request, installation_id)
+    # The guard reads on a connection of its own; holding this one meanwhile exhausts the pool.
+    await db.commit()
+    repositories = await _repositories(request, installation_id, linked=True)
     count = await _call(
         workspace_service.sync_repositories(db, scope, installation_id, repositories)
     )

@@ -22,6 +22,7 @@ from src.packages.database.models import PipelineModel, WebhookEventModel
 from src.packages.database.session import get_db_session
 from src.packages.shared.config import Settings, settings
 from src.packages.shared.models import FailureContext
+from tests.support.installations import ensure_linked
 
 
 @pytest.fixture
@@ -66,6 +67,7 @@ async def app() -> AsyncIterator[tuple[Any, async_sessionmaker[AsyncSession]]]:
             yield db
 
     instance.dependency_overrides[get_db_session] = session
+    await ensure_linked(12)
     try:
         yield instance, factory
     finally:
@@ -320,3 +322,24 @@ def test_historical_context_without_provenance_is_unverified() -> None:
         }
     )
     assert context.provenance is None
+
+
+@pytest.mark.asyncio
+async def test_a_signed_webhook_for_an_unlinked_installation_creates_nothing(
+    app: tuple[Any, async_sessionmaker[AsyncSession]], payload: dict[str, Any]
+) -> None:
+    client, persist = app
+    payload["installation"] = {"id": 999_999_999}  # never linked to any workspace
+    with respx.mock(assert_all_called=False) as router:
+        github = router.route(host="api.github.com").respond(200)
+        response = await post(client, payload)
+        assert github.call_count == 0
+    assert response.status_code >= 400
+    async with persist() as db:
+        delivery = await db.get(WebhookEventModel, f"unit-{payload['workflow_run']['id']}")
+        pipelines = await db.scalars(
+            select(PipelineModel).where(PipelineModel.run_id == payload["workflow_run"]["id"])
+        )
+        assert pipelines.all() == []
+    assert delivery is not None
+    assert (delivery.status, delivery.failure_code) == ("rejected", "installation_unlinked")

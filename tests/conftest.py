@@ -44,6 +44,7 @@ _DATABASE_TEST_FILES = frozenset(
         "tests/integration/test_workflow_log_worker.py",
         "tests/integration/test_diagnosis_evidence.py",
         "tests/integration/test_worker_db_role_postgres.py",
+        "tests/integration/test_github_guard.py",
     }
 )
 

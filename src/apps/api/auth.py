@@ -10,7 +10,6 @@
 from datetime import datetime
 from typing import Annotated, Any
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -18,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.packages.database.session import get_db_session
 from src.packages.database.tenancy import WorkspaceAccessDenied, WorkspaceScope, authorize
+from src.packages.sdk.github_http import account_client
 from src.packages.shared import auth_service, workspace_service
 from src.packages.shared.auth_service import (
     BINDING_COOKIE,
@@ -149,7 +149,7 @@ async def github_callback(
     # The binding cookie is single use whatever the outcome.
     response.delete_cookie(BINDING_COOKIE, path=BINDING_COOKIE_PATH)
     try:
-        async with httpx.AsyncClient(base_url=GITHUB_API, timeout=15.0) as github_api:
+        async with account_client(base_url=GITHUB_API) as github_api:
             issued = await auth_service.complete_login(
                 db,
                 settings,

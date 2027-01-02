@@ -69,6 +69,7 @@ export function actionMessage(error: unknown): string {
     installation_has_no_repositories: 'That installation has no repositories selected on GitHub.',
     installation_ownership_mismatch: 'GitHub reported repositories from another account. Linking was refused.',
     installation_not_verified: 'GitHub did not confirm that installation for the Akesis App.',
+    installation_state_unavailable: 'Akesis could not check that installation. Try again.',
     invalid_slack_user_id: 'Slack user IDs look like U0123ABCD.',
     slack_user_already_mapped: 'That Slack user is already mapped to another member.',
     installation_not_accessible: 'Your GitHub account cannot access that installation.',

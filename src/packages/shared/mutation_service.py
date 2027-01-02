@@ -51,8 +51,8 @@ from src.packages.database.repositories import (
 )
 from src.packages.database.session import get_session_factory
 from src.packages.sdk.github_app_auth import GitHubAppAuth, GitHubAppAuthenticationError
-from src.packages.sdk.github_git_source import API_BASE_URL
 from src.packages.sdk.github_git_writer import GitHubRepositoryWriter, GitHubWriteError
+from src.packages.sdk.github_http import installation_client
 from src.packages.sdk.sandbox_runner import (
     PatchApplicationError,
     SandboxRunnerProtocol,
@@ -240,15 +240,16 @@ class GitMutationService:
     ) -> None:
         self.repository_factory = repository_factory or default_mutation_repositories
         self._auth = auth
-        self._client_factory = client_factory or self._default_client
+        self._client_factory = client_factory  # tests only; production builds a guarded client
         self.snapshot_service = snapshot_service or SnapshotService()
         self.validation_service = ValidationService(
             sandbox_runner=sandbox_runner, snapshot_service=self.snapshot_service
         )
 
-    @staticmethod
-    def _default_client() -> httpx.AsyncClient:
-        return httpx.AsyncClient(base_url=API_BASE_URL, timeout=30.0)
+    def _client(self, installation_id: int) -> httpx.AsyncClient:
+        if self._client_factory is not None:
+            return self._client_factory()
+        return installation_client(installation_id)
 
     def _authenticator(self, client: httpx.AsyncClient) -> Any:
         if self._auth is not None:
@@ -498,7 +499,7 @@ class GitMutationService:
 
         phase = "authentication"
         try:
-            async with self._client_factory() as client:
+            async with self._client(token.installation_id) as client:
                 installation = await self._authenticator(client).installation_token(
                     token.installation_id,
                     repository_ids=[token.event_repository_id],

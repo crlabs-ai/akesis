@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from src.packages.database.models import WebhookEventModel
 from src.packages.database.webhook_events import WebhookEventRepository
+from tests.support.installations import ensure_linked
 
 REPO = Path(__file__).resolve().parents[2]
 PROCESS_TIMEOUT = 90.0
@@ -72,6 +73,7 @@ def _unique(prefix: str) -> str:
 async def _seed_due(
     sessions: async_sessionmaker[AsyncSession], delivery_id: str, installation_id: int
 ) -> None:
+    await ensure_linked(installation_id, sessions)
     async with sessions() as db:
         async with db.begin():
             await WebhookEventRepository(db).register(delivery_id, "a" * 64, "workflow_run")

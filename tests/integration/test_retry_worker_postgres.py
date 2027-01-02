@@ -29,6 +29,7 @@ from src.packages.shared.workflow_provenance import (
     ProvenanceVerificationError,
     WorkflowRunProvenanceVerifier,
 )
+from tests.support.installations import ensure_linked
 
 MAX_ATTEMPTS = 5
 APP_ID = 123
@@ -93,6 +94,8 @@ async def _seed(
 ) -> int:
     """Create an identity-complete delivery and set the precise starting state."""
     run = run_id if run_id is not None else time.time_ns() // 1000
+    if installation_id is not None:
+        await ensure_linked(installation_id, database)
     async with database() as db:
         async with db.begin():
             await WebhookEventRepository(db).register(delivery_id, "a" * 64, "workflow_run")
