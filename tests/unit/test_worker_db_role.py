@@ -22,6 +22,11 @@ EXPECTED: dict[str, set[str]] = {
     "workspaces": set(),
     "workspace_invitations": set(),
     "workspace_repositories": set(),
+    "installation_link_generations": {"SELECT"},
+    "workflow_runs": set(),
+    "webhook_replays": set(),
+    "installation_state_events": set(),
+    "installation_refresh_jobs": set(),
 }
 UPDATE_COLUMNS: dict[str, set[str]] = {
     "webhook_events": {

@@ -180,6 +180,11 @@ async def test_grants_match_the_matrix_exactly(owner: Sessions) -> None:
         ),
         "SELECT * FROM auth_sessions",
         "SELECT * FROM workspace_repositories",
+        "SELECT * FROM workflow_runs",
+        "INSERT INTO installation_link_generations DEFAULT VALUES",
+        "UPDATE pipelines SET workspace_id = NULL, link_id = NULL",
+        "UPDATE webhook_events SET workspace_id = NULL, link_id = NULL",
+        "UPDATE webhook_events SET first_seen_at = NULL",
         *(f"DELETE FROM {table}" for table in EXPECTED),
     ],
 )
@@ -194,33 +199,51 @@ async def test_everything_else_is_refused(restricted: Sessions, statement: str) 
 @pytest.mark.parametrize(
     ("setup", "accepted"),
     [
-        (["SET LOCAL ROLE akesis_worker"], True),
+        (["SET LOCAL SESSION AUTHORIZATION akesis_worker"], True),
         ([], False),  # the superuser that owns the disposable database
         (
             [
                 "CREATE ROLE akesis_tmp_owner NOLOGIN",
                 "ALTER TABLE mutations OWNER TO akesis_tmp_owner",
-                "SET LOCAL ROLE akesis_tmp_owner",
+                "SET LOCAL SESSION AUTHORIZATION akesis_tmp_owner",
             ],
             False,
         ),
         (
-            ["ALTER TABLE mutations OWNER TO akesis_worker", "SET LOCAL ROLE akesis_worker"],
+            [
+                "ALTER TABLE mutations OWNER TO akesis_worker",
+                "SET LOCAL SESSION AUTHORIZATION akesis_worker",
+            ],
             False,
         ),
         (
-            ["GRANT postgres TO akesis_worker WITH INHERIT FALSE", "SET LOCAL ROLE akesis_worker"],
+            [
+                "GRANT postgres TO akesis_worker WITH INHERIT FALSE",
+                "SET LOCAL SESSION AUTHORIZATION akesis_worker",
+            ],
             False,
         ),
-        (["ALTER ROLE akesis_worker CREATEROLE", "SET LOCAL ROLE akesis_worker"], False),
-        (["ALTER ROLE akesis_worker BYPASSRLS", "SET LOCAL ROLE akesis_worker"], False),
-        (["ALTER ROLE akesis_worker CREATEDB", "SET LOCAL ROLE akesis_worker"], False),
+        (
+            [
+                "ALTER ROLE akesis_worker CREATEROLE",
+                "SET LOCAL SESSION AUTHORIZATION akesis_worker",
+            ],
+            False,
+        ),
+        (
+            ["ALTER ROLE akesis_worker BYPASSRLS", "SET LOCAL SESSION AUTHORIZATION akesis_worker"],
+            False,
+        ),
+        (
+            ["ALTER ROLE akesis_worker CREATEDB", "SET LOCAL SESSION AUTHORIZATION akesis_worker"],
+            False,
+        ),
         (
             [
                 "CREATE ROLE akesis_tmp_broad NOLOGIN",
                 "GRANT SELECT, DELETE ON users TO akesis_tmp_broad",
                 "GRANT akesis_tmp_broad TO akesis_worker",
-                "SET LOCAL ROLE akesis_worker",
+                "SET LOCAL SESSION AUTHORIZATION akesis_worker",
             ],
             False,
         ),
@@ -252,6 +275,15 @@ async def test_startup_role_check(
             with pytest.raises(SystemExit):
                 await check
         await db.rollback()
+
+
+async def test_startup_check_refuses_a_privileged_login_acting_as_the_worker(
+    restricted: Sessions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`role=akesis_worker` on a superuser login can be undone with RESET ROLE."""
+    monkeypatch.setattr(config_module.settings, "environment", "staging")
+    with pytest.raises(SystemExit):
+        await require_unprivileged_db_role(restricted)
 
 
 async def test_role_is_hardened(owner: Sessions) -> None:
@@ -373,6 +405,26 @@ async def test_verification_cannot_be_refreshed_or_reversed(
         )
 
 
+async def test_verification_time_cannot_be_in_the_future(
+    owner: Sessions, restricted: Sessions
+) -> None:
+    delivery_id = f"future-{time.time_ns()}"
+    await _seed(owner, delivery_id, status="verifying")
+    where = f"WHERE delivery_id = '{delivery_id}'"
+    for sessions in (owner, restricted):
+        await _refused(
+            sessions,
+            f"UPDATE webhook_events SET verified_at = now() + interval '1 hour' {where}",
+            "23514",
+        )
+    await _refused(
+        owner,
+        "INSERT INTO webhook_events (delivery_id, payload_sha256, event_type, status, "
+        "verified_at) VALUES ('future', 'x', 'workflow_run', 'verified', now() + interval '1 day')",
+        "23514",
+    )
+
+
 @pytest.mark.parametrize(
     ("column", "value"),
     [
@@ -382,6 +434,8 @@ async def test_verification_cannot_be_refreshed_or_reversed(
         ("proposal_json", "'{}'"),
         ("validation_json", "'{}'"),
         ("status", "'awaiting_approval'"),
+        ("link_id", "'x'"),
+        ("workspace_id", "'x'"),
     ],
 )
 async def test_worker_cannot_insert_a_pre_bound_pipeline(

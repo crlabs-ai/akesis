@@ -66,14 +66,16 @@ async def require_unprivileged_db_role(sessions: async_sessionmaker[AsyncSession
         return
     async with sessions() as session:
         acceptable = await session.scalar(
+            # session_user is the login: current_user alone is what `role=...` or SET ROLE
+            # claims, and RESET ROLE would give the login's privileges back.
             text(
-                "SELECT current_user = 'akesis_worker' "
-                "AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user "
+                "SELECT session_user = 'akesis_worker' AND current_user = 'akesis_worker' "
+                "AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = session_user "
                 "AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls)) "
                 "AND NOT EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles r "
-                "ON r.oid = m.member WHERE r.rolname = current_user) "
+                "ON r.oid = m.member WHERE r.rolname = session_user) "
                 "AND NOT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public' "
-                "AND pg_has_role(current_user, tableowner, 'MEMBER'))"
+                "AND pg_has_role(session_user, tableowner, 'MEMBER'))"
             )
         )
     if not acceptable:

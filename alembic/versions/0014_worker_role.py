@@ -4,16 +4,16 @@ Creates ``akesis_worker`` without LOGIN or a password: an operator enables login
 (docs/deployment/README.md, Step 1). A new table or column grants nothing to this role until a
 migration says so.
 
-Revision ID: 0012_worker_role
-Revises: 0011_slack_mapping_attestation
+Revision ID: 0014_worker_role
+Revises: 0013_phase3b_schema_foundations
 """
 
 from collections.abc import Sequence
 
 from alembic import op
 
-revision: str = "0012_worker_role"
-down_revision: str | None = "0011_slack_mapping_attestation"
+revision: str = "0014_worker_role"
+down_revision: str | None = "0013_phase3b_schema_foundations"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -36,20 +36,27 @@ _GRANTS = (
     "UPDATE (status, resulting_commit_sha, validation_status, pr_number, pr_url, failure_reason, "
     "updated_at) ON mutations",
     "SELECT ON workspace_memberships, github_installations",
+    # For the inactive-generation gate (ADR-0013). workflow_runs, webhook_replays,
+    # installation_state_events and installation_refresh_jobs: no worker code uses them yet.
+    "SELECT ON installation_link_generations",
 )
 
 # Row-level security rather than column-level INSERT: the ORM sends every mapped column (NULLs and
 # defaults included), so a column grant would refuse even a legitimate pending insert. The table
 # owner (API, migrations) is not subject to these policies; any other non-owner role sees nothing.
 # pipelines: the worker only inserts at admission (`failed` here, `received` in process_failure),
-# never already bound to an approval or carrying something to approve.
+# never already bound to an approval or carrying something to approve. Nor may it assign an owner
+# (workspace_id, link_id): no admission path does yet. When the ADR-0013 ingestion gate stamps
+# ownership at admission, a later migration must relax this insert check (to an open link
+# generation) and grant UPDATE (workspace_id, link_id) on webhook_events.
 _POLICIES = (
     "CREATE POLICY akesis_worker_select ON pipelines FOR SELECT TO akesis_worker USING (true)",
     "CREATE POLICY akesis_worker_update ON pipelines FOR UPDATE TO akesis_worker "
     "USING (true) WITH CHECK (true)",
     "CREATE POLICY akesis_worker_insert ON pipelines FOR INSERT TO akesis_worker WITH CHECK ("
     "status IN ('received', 'failed') AND approval_id IS NULL AND proposal_id IS NULL "
-    "AND mutation_id IS NULL AND proposal_json IS NULL AND validation_json IS NULL)",
+    "AND mutation_id IS NULL AND proposal_json IS NULL AND validation_json IS NULL "
+    "AND workspace_id IS NULL AND link_id IS NULL)",
     "CREATE POLICY akesis_worker_select ON approvals FOR SELECT TO akesis_worker USING (true)",
     "CREATE POLICY akesis_worker_update ON approvals FOR UPDATE TO akesis_worker "
     "USING (true) WITH CHECK (true)",
@@ -94,6 +101,17 @@ _TRIGGERS = (
     """
     CREATE FUNCTION akesis_webhook_event_guard() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
+        -- A future verification time would stay "fresh" past its window.
+        IF NEW.verified_at > clock_timestamp() + interval '5 minutes' THEN
+            IF TG_OP = 'INSERT' THEN
+                RAISE EXCEPTION 'verified_at is in the future' USING ERRCODE = 'check_violation';
+            ELSIF NEW.verified_at IS DISTINCT FROM OLD.verified_at THEN
+                RAISE EXCEPTION 'verified_at is in the future' USING ERRCODE = 'check_violation';
+            END IF;
+        END IF;
+        IF TG_OP = 'INSERT' THEN
+            RETURN NEW;
+        END IF;
         IF (OLD.status IN ('rejected', 'exhausted', 'duplicate') AND NEW.status <> OLD.status)
             OR (OLD.status = 'verified' AND NEW.status NOT IN ('verified', 'rejected'))
             OR (current_user = 'akesis_worker' AND OLD.verified_at IS NOT NULL
@@ -109,7 +127,7 @@ _TRIGGERS = (
         RETURN NEW;
     END $$
     """,
-    "CREATE TRIGGER akesis_webhook_event_guard BEFORE UPDATE ON webhook_events "
+    "CREATE TRIGGER akesis_webhook_event_guard BEFORE INSERT OR UPDATE ON webhook_events "
     "FOR EACH ROW EXECUTE FUNCTION akesis_webhook_event_guard()",
 )
 
@@ -170,6 +188,7 @@ def downgrade() -> None:
     # A table-level REVOKE also removes the column-level grants. USAGE on public is left to PUBLIC.
     op.execute(
         "REVOKE ALL ON webhook_events, pipelines, approvals, mutations, "
-        "workspace_memberships, github_installations FROM akesis_worker"
+        "workspace_memberships, github_installations, installation_link_generations "
+        "FROM akesis_worker"
     )
     op.execute("REVOKE USAGE ON SCHEMA public FROM akesis_worker")

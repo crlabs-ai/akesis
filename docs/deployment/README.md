@@ -121,6 +121,13 @@ docker compose -f docker/docker-compose.yml up -d postgres
 uv run alembic upgrade head
 ```
 
+**Before upgrading an existing database**, check that no approval is bound to two pipelines; revision `0014_worker_role` adds a unique index and the upgrade fails if this returns rows:
+
+```sql
+SELECT approval_id, count(*) FROM pipelines
+WHERE approval_id IS NOT NULL GROUP BY approval_id HAVING count(*) > 1;
+```
+
 Verify migration status:
 ```bash
 uv run alembic current
@@ -147,7 +154,7 @@ Row-level security is enabled on `approvals` and `pipelines`: apart from the tab
 
 Roles are cluster-wide, so staging and production on one VM must use **separate PostgreSQL clusters** (recommended); otherwise a staging worker password also opens production. Per-database `CONNECT` grants do not separate them, because it is the same role with the same password.
 
-Outside `ENVIRONMENT=development` or `test`, the worker refuses to start unless it connects as an unprivileged `akesis_worker`.
+Outside `ENVIRONMENT=development` or `test`, the worker refuses to start unless it logs in as an unprivileged `akesis_worker` (a privileged login with `role=akesis_worker` is refused).
 
 ---
 
