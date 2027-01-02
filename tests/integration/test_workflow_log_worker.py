@@ -864,6 +864,33 @@ async def test_unexpected_error_is_retried_with_backoff() -> None:
 
 
 @pytest.mark.asyncio
+async def test_unavailable_provenance_is_retried_not_closed() -> None:
+    _, pipeline_id = await _queued()
+    worker = _remediation_worker(_Orchestrator(ProvenanceRejected("db", code="unavailable")))
+    assert await _remediate(worker) == {"pipeline_remediation_retry": 1}
+    row = await _row(pipeline_id)
+    assert _job(row) == ("received", "pending", 1, "provenance_unavailable")
+
+
+@pytest.mark.asyncio
+async def test_unavailable_provenance_check_leaves_the_log_claim_open(
+    private_key: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seeded = await seed_incident("valid")
+    pipeline_id = await _only(seeded)
+
+    async def unavailable(*args: Any, **kwargs: Any) -> None:
+        raise ProvenanceRejected("db", code="unavailable")
+
+    monkeypatch.setattr("src.packages.shared.webhook_worker.verify_context_provenance", unavailable)
+    summary = await _worker(private_key).tick()
+
+    assert summary.counters.get("logs_provenance_unavailable") == 1
+    row = await _row(pipeline_id)
+    assert (row.log_status, row.log_attempts, row.failure_reason) == ("fetching", 1, None)
+
+
+@pytest.mark.asyncio
 async def test_malformed_persisted_context_is_terminal() -> None:
     _, pipeline_id = await _queued(failure_context_json="{}")
     orchestrator = _Orchestrator()

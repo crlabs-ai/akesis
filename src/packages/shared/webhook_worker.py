@@ -310,6 +310,11 @@ class RetryWorker:
                 token = await verify_context_provenance(context, session=session)
             except (ProvenanceRejected, ValueError) as error:
                 code = error.code if isinstance(error, ProvenanceRejected) else "malformed"
+                if code == "unavailable":
+                    # "Could not check" is not "rejected": write nothing, so the lease expires
+                    # and the row is reclaimed as a new attempt within its budget.
+                    self._count(summary, "logs_provenance_unavailable")
+                    return
                 outcome = LogOutcome("unavailable", f"provenance_{code}")
                 result = await self._finish_logs(pipeline_id, attempt, outcome, None)
                 self._count(
@@ -467,6 +472,8 @@ class RetryWorker:
             return
         except ProvenanceRejected as error:
             code = f"provenance_{error.code}"
+            if error.code == "unavailable":
+                retry_code = code
         except ValueError:
             code = "malformed_context"
         except TimeoutError:

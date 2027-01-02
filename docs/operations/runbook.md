@@ -152,6 +152,7 @@ A `received` pipeline is queued (`pipelines.remediation_status`) when its log ou
 * **Pipelines held before this change** (`status = failed`, `remediation_status` NULL) are intentionally not requeued (owner decision: no backfill). Recovery is to re-run the workflow.
 * **Deploy order:** apply the migration, then deploy the worker before or together with the API. An old worker finalizes logs without queuing the job.
 * **Before the hold is lifted:** the heartbeat max age (`WORKER_HEARTBEAT_MAX_AGE_SECONDS`, default 300 s) must be reconciled with the remediation deadline (`REMEDIATION_DEADLINE_SECONDS`, default 480 s), or a healthy long remediation reads as a dead worker.
+* **Also before the hold is lifted:** (1) `akesis_worker` has no UPDATE on `diagnosis_id`, `proposal_id`, `approval_id`, `proposal_json` or `validation_json`, so `process_failure` would fail in the worker. The grant migration must keep the approved proposal unchangeable (for example a write-once trigger) and test the whole method under the role. (2) A job that ends between the `awaiting_approval` write and the approval insert leaves a pipeline nobody can decide; close it when no approval row exists.
 
 ### Runbook 3a: Validation Executor (remote mode)
 * **Symptom:** validation shows `infrastructure_error` with "Validation executor ..." in `stderr`.
