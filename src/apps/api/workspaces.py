@@ -217,6 +217,13 @@ async def _accessible(request: Request, user: SignedIn, db: DbSession) -> list[d
     return rows
 
 
+_INSTALLATION_ERRORS = {
+    "installation_suspended": ("installation_suspended", 409),
+    "installation_unlinked": ("installation_not_found", 404),
+    "installation_guard_unavailable": ("installation_state_unavailable", 503),
+}
+
+
 async def _repositories(
     request: Request, installation_id: int, *, linked: bool = False
 ) -> list[dict[str, Any]]:
@@ -235,14 +242,14 @@ async def _repositories(
             token = await GitHubAppAuth(
                 settings.github_app_id, settings.github_app_private_key, client=api
             ).installation_token(installation_id, permissions={"metadata": "read"})
+            rows: list[dict[str, Any]] = await _call(
+                workspace_service.installation_repositories(api, token.token)
+            )
         except GitHubAppAuthenticationError as error:
-            code = "installation_suspended" if error.code == "installation_suspended" else None
-            raise auth_http_error(
-                WorkspaceError(code or "installation_not_verified", 409 if code else 502)
-            ) from None
-        rows: list[dict[str, Any]] = await _call(
-            workspace_service.installation_repositories(api, token.token)
-        )
+            code, status_code = _INSTALLATION_ERRORS.get(
+                error.code, ("installation_not_verified", 502)
+            )
+            raise auth_http_error(WorkspaceError(code, status_code)) from None
     return rows
 
 
@@ -309,6 +316,8 @@ async def sync_installation(
     linked = await workspace_service.linked_installation(db, scope, installation_id)
     if linked is None:
         raise auth_http_error(WorkspaceError("installation_not_found", 404))
+    # The guard reads on a connection of its own; holding this one meanwhile exhausts the pool.
+    await db.commit()
     repositories = await _repositories(request, installation_id, linked=True)
     count = await _call(
         workspace_service.sync_repositories(db, scope, installation_id, repositories)

@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Changed (guarded GitHub client, ADR-0013 §5)
 * Every installation-scoped GitHub request now re-reads the installation mapping first. Deliveries, log retrieval, snapshots and mutations for an **unlinked or suspended installation are refused** with `installation_unlinked` or `installation_suspended`.
 * **Before deploying:** link each installation to a workspace. Deliveries for an unlinked one are rejected terminally and are not replayed.
+* **Not yet covered (required before the hold is lifted):** the installation is not re-checked when a result is saved, and deliveries and pipelines are not bound to a link generation, so a relink during a retry would admit the run under the new workspace.
 
 ### Added (remediation handover; the ADR-0010 hold stays on)
 * **Migration `0015_pipeline_remediation`** adds a remediation queue to `pipelines` and grants `akesis_worker` the queue columns. Existing rows are not backfilled.

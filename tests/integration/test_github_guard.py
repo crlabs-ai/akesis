@@ -2,13 +2,20 @@
 
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import respx
+from fastapi import HTTPException
 from sqlalchemy import text
 
+from src.apps.api import workspaces
 from src.packages.database.session import get_session_factory
+from src.packages.sdk.github_app_auth import GitHubAppAuth
 from src.packages.sdk.github_http import InstallationInactive, installation_client
+from src.packages.shared import workspace_service
+from src.packages.shared.mutation_service import GitMutationService
+from src.packages.shared.source_snapshot import SnapshotService
 
 pytestmark = pytest.mark.asyncio
 
@@ -122,7 +129,7 @@ async def test_a_failed_guard_read_denies_and_is_retryable() -> None:
     assert (refused.value.code, refused.value.retryable) == ("installation_guard_unavailable", True)
 
 
-def test_only_the_guarded_module_builds_github_clients() -> None:
+async def test_only_the_guarded_module_builds_github_clients() -> None:
     """Census: every other `httpx.AsyncClient(` talks to a host that is not the GitHub API."""
     elsewhere = {
         "packages/sdk/github_http.py",
@@ -138,3 +145,72 @@ def test_only_the_guarded_module_builds_github_clients() -> None:
         if "httpx.AsyncClient(" in path.read_text()
     }
     assert found == elsewhere
+
+
+async def test_sync_holds_no_transaction_while_calling_github(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The guard needs a connection of its own; holding one meanwhile exhausts the pool."""
+    installation_id = await link_installation()
+    held: list[bool] = []
+    async with get_session_factory()() as db:
+        workspace_id = await db.scalar(
+            text("SELECT workspace_id FROM github_installations WHERE installation_id = :i"),
+            {"i": installation_id},
+        )
+        await db.commit()
+
+        async def listing(*args: object, **kwargs: object) -> list[dict[str, object]]:
+            held.append(db.in_transaction())
+            return []
+
+        monkeypatch.setattr(workspaces, "_repositories", listing)
+        scope = SimpleNamespace(role="owner", workspace_id=workspace_id)
+        with pytest.raises(HTTPException):  # an empty listing is refused afterwards
+            await workspaces.sync_installation(installation_id, None, scope, db)  # type: ignore[arg-type]
+    assert held == [False]
+
+
+@pytest.mark.parametrize(
+    ("code", "status"),
+    [
+        ("installation_unlinked", 404),
+        ("installation_suspended", 409),
+        ("installation_guard_unavailable", 503),
+    ],
+)
+async def test_a_refusal_while_listing_repositories_is_reported_not_raised(
+    monkeypatch: pytest.MonkeyPatch, code: str, status: int
+) -> None:
+    async def refuse(*args: object) -> None:
+        raise InstallationInactive("refused", code=code)
+
+    async def mint(self: object, *args: object, **kwargs: object) -> SimpleNamespace:
+        return SimpleNamespace(token="t")
+
+    monkeypatch.setattr(GitHubAppAuth, "installation_token", mint)
+    monkeypatch.setattr(workspace_service, "installation_repositories", refuse)
+    app_settings = SimpleNamespace(github_app_id=1, github_app_private_key="key")
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(settings=app_settings)))
+    with pytest.raises(HTTPException) as failed:
+        await workspaces._repositories(request, 5, linked=True)  # type: ignore[arg-type]
+    assert failed.value.status_code == status
+
+
+@pytest.mark.parametrize("service", [GitMutationService, SnapshotService])
+async def test_the_default_clients_of_repository_work_are_guarded(service: type) -> None:
+    with respx.mock(assert_all_called=False) as router:
+        router.route(host="api.github.com").respond(200)
+        async with service()._client(987_654_321) as client:
+            with pytest.raises(InstallationInactive):
+                await client.get("/repositories/1")
+
+
+async def test_only_sign_in_and_the_link_flow_use_the_unguarded_client() -> None:
+    src = Path(__file__).parents[2] / "src"
+    users = {
+        path.relative_to(src).as_posix()
+        for path in src.rglob("*.py")
+        if "account_client(" in path.read_text()
+    }
+    assert users == {"packages/sdk/github_http.py", "apps/api/auth.py", "apps/api/workspaces.py"}
