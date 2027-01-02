@@ -3,7 +3,6 @@ from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -49,6 +48,7 @@ from src.packages.shared.remediation_orchestrator import (
 )
 from src.packages.shared.source_snapshot import SnapshotService, VerifiedSnapshot
 from tests.support.fake_github import FakeGitHub, FakeInstallationAuth
+from tests.support.tokens import issued_token
 
 
 class MockApprovalRepo(ApprovalRepositoryProtocol):
@@ -1235,21 +1235,6 @@ class _ScriptedLLM:
         )
 
 
-def _snapshot_token(context: FailureContext) -> Any:
-    return SimpleNamespace(
-        incident_id=context.incident_id,
-        pipeline_id=f"pipe_{context.incident_id}",
-        delivery_id="delivery-orch",
-        event_repository_id=1001,
-        source_repository_id=1001,
-        owner=context.repository_owner,
-        name=context.repository_name,
-        installation_id=42,
-        head_sha=context.commit_sha,
-        head_branch=context.branch,
-    )
-
-
 def _snapshot_orchestrator(
     context: FailureContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, llm: _ScriptedLLM
 ) -> tuple[RemediationOrchestrator, _CountingPreparer, MockPipelineRepo, Path]:
@@ -1291,7 +1276,7 @@ async def test_one_snapshot_per_incident_and_diagnosis_sees_it(
     llm = _ScriptedLLM()
     orch, preparer, _, root = _snapshot_orchestrator(sample_context, tmp_path, monkeypatch, llm)
 
-    record = await orch._process_failure_unchecked(sample_context, _snapshot_token(sample_context))
+    record = await orch._process_failure_unchecked(sample_context, issued_token(sample_context))
 
     assert record.status == PipelineStatus.AWAITING_APPROVAL
     assert preparer.acquisitions == 1  # was 2 before Phase 1.9
@@ -1311,7 +1296,7 @@ async def test_diagnosis_error_or_cancellation_leaves_no_workspace(
     orch, preparer, pipe_repo, root = _snapshot_orchestrator(
         sample_context, tmp_path, monkeypatch, llm
     )
-    token = _snapshot_token(sample_context)
+    token = issued_token(sample_context)
     if isinstance(error, asyncio.CancelledError):
         with pytest.raises(asyncio.CancelledError):
             await orch._process_failure_unchecked(sample_context, token)

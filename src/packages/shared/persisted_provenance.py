@@ -116,8 +116,10 @@ def require_bound_token(
     owner: str,
     name: str,
     head_sha: str,
+    run_id: int | None = None,
+    run_attempt: int | None = None,
 ) -> VerifiedProvenance:
-    """Sync-boundary check: a token must exist and be bound to the caller's exact arguments."""
+    """Sync-boundary check: a token must exist, be unexpired and match the caller's arguments."""
     if not isinstance(token, VerifiedProvenance):
         raise ProvenanceRejected("Verified provenance is required", code="missing")
     if (
@@ -125,10 +127,14 @@ def require_bound_token(
         or token.owner != owner
         or token.name != name
         or token.head_sha != head_sha
+        or (run_id is not None and token.run_id != run_id)
+        or (run_attempt is not None and token.run_attempt != run_attempt)
     ):
         raise ProvenanceRejected(
             "Provenance token does not match the requested work", code="binding"
         )
+    if datetime.now(UTC) - _utc(token.verified_at) > MAX_PROVENANCE_AGE:
+        raise ProvenanceRejected("Verified provenance is stale", code="stale")
     return token
 
 

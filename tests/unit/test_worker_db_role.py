@@ -53,6 +53,10 @@ UPDATE_COLUMNS: dict[str, set[str]] = {
         "log_next_attempt_at",
         "log_failure_code",
         "failure_context_json",
+        "remediation_status",
+        "remediation_attempts",
+        "remediation_next_attempt_at",
+        "remediation_failure_code",
         "updated_at",
     },
     "approvals": {

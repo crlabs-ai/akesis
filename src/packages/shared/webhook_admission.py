@@ -1,9 +1,9 @@
 """Admit a delivery whose workflow-run provenance has been verified.
 
 This is the single post-verification path shared by the webhook route and the retry worker. It
-never runs remediation. It persists a pipeline record marked failed with the remediation-disabled
-reason, then marks the delivery verified. The temporary remediation hold (ADR-0010) therefore
-holds for both entry points by construction, not by a check in either caller.
+never runs remediation. It persists a `received` pipeline record, then marks the delivery
+verified. The worker queues remediation once the logs are final, and the temporary remediation hold
+(ADR-0010) refuses it there.
 
 Every write is guarded by the current attempt (``status == verifying`` and matching
 ``attempt_count``), so a superseded attempt cannot write over a newer one.
@@ -137,8 +137,7 @@ async def admit_verified_delivery(
         run_id=provenance.run_id,
         commit_sha=provenance.head_sha,
         installation_id=provenance.installation_id,
-        status=PipelineStatus.FAILED,
-        failure_reason=REMEDIATION_DISABLED_REASON,
+        status=PipelineStatus.RECEIVED,
         failure_context_json=context.model_dump_json(),
     )
     session.add(PipelineModel(**record.model_dump(exclude={"status"}), status=record.status.value))

@@ -130,7 +130,7 @@ async def test_signed_event_round_trips_through_postgres(
     assert response.status_code == 202
     async with database() as db:
         pipeline = await PipelineRepository(db).get_by_incident_id(response.json()["incident_id"])
-    assert pipeline is not None and pipeline.status == PipelineStatus.FAILED
+    assert pipeline is not None and pipeline.status == PipelineStatus.RECEIVED
     assert pipeline.failure_context_json is not None
     context = FailureContext.model_validate_json(pipeline.failure_context_json)
     assert context.provenance is not None

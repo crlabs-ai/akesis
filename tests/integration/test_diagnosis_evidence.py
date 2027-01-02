@@ -30,7 +30,7 @@ from src.packages.shared.models import (
     FailureContext,
     RemediationDirection,
 )
-from src.packages.shared.persisted_provenance import ProvenanceRejected
+from src.packages.shared.persisted_provenance import ProvenanceRejected, verify_context_provenance
 from src.packages.shared.provenance import UnverifiedProvenanceError
 from src.packages.shared.remediation_orchestrator import RemediationOrchestrator
 from src.packages.shared.workflow_logs import redact, retrieve_failure_signal
@@ -85,7 +85,9 @@ async def _diagnose(loaded: FailureContext, llm: RecordingLLM) -> None:
         incident_id=loaded.incident_id, commit_sha=loaded.commit_sha, failure_context=loaded
     )
     service = DiagnosticService(llm_client=llm, context_resolver=None)
-    await service.diagnose_failure(loaded, evidence_package=package)
+    await service.diagnose_failure(
+        loaded, evidence_package=package, provenance=await verify_context_provenance(loaded)
+    )
 
 
 async def _make_due(pipeline_id: str) -> None:

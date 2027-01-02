@@ -17,6 +17,7 @@ from src.packages.shared.models import (
     TracebackFrame,
     WorkflowRunConclusion,
 )
+from tests.support.tokens import issued_token
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -135,7 +136,9 @@ async def test_scenario_dependency_failure() -> None:
     service = DiagnosticService(
         context_resolver=cast(Any, _NoEvidenceResolver()), llm_client=MockLLMClient(proposal)
     )
-    result: DiagnosticResult = await service.diagnose_failure(context)
+    result: DiagnosticResult = await service.diagnose_failure(
+        context, provenance=issued_token(context)
+    )
 
     assert result.proposal.category == FailureCategory.DEPENDENCY
     assert result.proposal.is_fixable is True
@@ -183,7 +186,7 @@ async def test_scenario_module_not_found() -> None:
     service = DiagnosticService(
         context_resolver=cast(Any, _NoEvidenceResolver()), llm_client=MockLLMClient(proposal)
     )
-    result = await service.diagnose_failure(context)
+    result = await service.diagnose_failure(context, provenance=issued_token(context))
 
     assert result.proposal.category == FailureCategory.DEPENDENCY
     assert result.proposal.target_file == "src/apps/api/main.py"
@@ -231,7 +234,7 @@ async def test_scenario_ruff_lint_failure() -> None:
     service = DiagnosticService(
         context_resolver=cast(Any, _NoEvidenceResolver()), llm_client=MockLLMClient(proposal)
     )
-    result = await service.diagnose_failure(context)
+    result = await service.diagnose_failure(context, provenance=issued_token(context))
 
     assert result.proposal.category == FailureCategory.LINT
     assert result.proposal.is_fixable is True
@@ -278,7 +281,7 @@ async def test_scenario_mypy_type_failure() -> None:
     service = DiagnosticService(
         context_resolver=cast(Any, _NoEvidenceResolver()), llm_client=MockLLMClient(proposal)
     )
-    result = await service.diagnose_failure(context)
+    result = await service.diagnose_failure(context, provenance=issued_token(context))
 
     assert result.proposal.category == FailureCategory.LINT
     assert result.proposal.target_file == "src/packages/sdk/client.py"
@@ -324,7 +327,7 @@ async def test_scenario_pytest_assertion_failure() -> None:
     service = DiagnosticService(
         context_resolver=cast(Any, _NoEvidenceResolver()), llm_client=MockLLMClient(proposal)
     )
-    result = await service.diagnose_failure(context)
+    result = await service.diagnose_failure(context, provenance=issued_token(context))
 
     assert result.proposal.category == FailureCategory.TEST
     assert result.proposal.target_line == 18
@@ -366,7 +369,7 @@ async def test_scenario_generic_shell_failure() -> None:
     service = DiagnosticService(
         context_resolver=cast(Any, _NoEvidenceResolver()), llm_client=MockLLMClient(proposal)
     )
-    result = await service.diagnose_failure(context)
+    result = await service.diagnose_failure(context, provenance=issued_token(context))
 
     assert result.proposal.category == FailureCategory.BUILD
     assert result.proposal.is_fixable is True
@@ -408,7 +411,7 @@ async def test_scenario_ambiguous_insufficient_evidence() -> None:
     service = DiagnosticService(
         context_resolver=cast(Any, _NoEvidenceResolver()), llm_client=MockLLMClient(proposal)
     )
-    result = await service.diagnose_failure(context)
+    result = await service.diagnose_failure(context, provenance=issued_token(context))
 
     assert result.proposal.evidence_sufficiency == "insufficient"
     assert result.proposal.confidence_score <= 0.3
