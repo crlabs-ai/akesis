@@ -126,6 +126,29 @@ Verify migration status:
 uv run alembic current
 ```
 
+Run Alembic with the **owner** database URL (the role that owns the tables), never the worker's.
+
+The migrations also create `akesis_worker`, the least-privilege role of the retry worker, without login or password. After migrating, enable it with `psql` as a superuser. `\password` prompts for the password, so it is never written to a file in git or to shell history:
+
+```text
+ALTER ROLE akesis_worker LOGIN;
+\password akesis_worker
+```
+
+If the migration role lacks `CREATEROLE`, a superuser must prepare the role before `alembic upgrade head`:
+
+```sql
+CREATE ROLE akesis_worker NOLOGIN NOINHERIT;
+ALTER ROLE akesis_worker SET lock_timeout = '10s';
+ALTER ROLE akesis_worker SET statement_timeout = '60s';
+```
+
+Row-level security is enabled on `approvals` and `pipelines`: apart from the table owner and `akesis_worker`, any other non-owner role (a reporting or read-only login, for example) sees no rows and cannot write, until a migration gives it a policy.
+
+Roles are cluster-wide, so staging and production on one VM must use **separate PostgreSQL clusters** (recommended); otherwise a staging worker password also opens production. Per-database `CONNECT` grants do not separate them, because it is the same role with the same password.
+
+Outside `ENVIRONMENT=development` or `test`, the worker refuses to start unless it connects as an unprivileged `akesis_worker`.
+
 ---
 
 ### Step 2: Build the Validator Docker Image
@@ -267,7 +290,7 @@ The worker runs scheduled webhook verification retries, workflow-log retrieval a
 
 | Variable | `/etc/akesis/api/.env` (owner `akesis`, 0600) | `/etc/akesis/worker/.env` (owner `akesis-worker`, 0600) |
 | :--- | :--- | :--- |
-| `DATABASE_URL` | yes | yes |
+| `DATABASE_URL` | yes | yes, as `akesis_worker` (startup refuses any other role) |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | yes (webhook provenance verification) | yes (retries, logs, snapshots, mutation) |
 | `GITHUB_WEBHOOK_SECRET`, `SLACK_SIGNING_SECRET`, `GITHUB_APP_CLIENT_SECRET`, `AUTH_TOKEN_ENCRYPTION_KEY` | yes | **never** (startup refuses) |
 | `GITHUB_APP_CLIENT_ID`, `AUTH_REDIRECT_URI`, `AUTH_COOKIE_SECURE` | yes | no |
@@ -276,6 +299,8 @@ The worker runs scheduled webhook verification retries, workflow-log retrieval a
 | `SANDBOX_EXECUTOR_URL`, `SANDBOX_EXECUTOR_REQUEST_KEY`, `SANDBOX_EXECUTOR_RESPONSE_KEY` | **never** (startup refuses) | yes |
 | `SERVICE_ROLE` | `api` (default) | `worker` (set in the unit) |
 | `GEMINI_API_KEY`, `SLACK_WEBHOOK_URL` | no | not yet: used only by diagnosis and card posting, which nothing schedules until the condition-6 handoff |
+
+The worker's `DATABASE_URL` uses the role from Step 1, for example `postgresql+asyncpg://akesis_worker:PASSWORD@localhost:5432/akesis_prod`. Never run Alembic with it.
 
 Create `/etc/systemd/system/akesis-worker.service`:
 

@@ -8,6 +8,9 @@ state in memory that a restart would lose.
 import asyncio
 import signal
 
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
 from src.packages.database.session import get_session_factory
 from src.packages.shared.config import settings
 from src.packages.shared.logging import configure_logging, get_logger
@@ -57,9 +60,30 @@ def require_worker_role() -> None:
         raise SystemExit("akesis-worker: SERVICE_ROLE=worker is required in production")
 
 
+async def require_unprivileged_db_role(sessions: async_sessionmaker[AsyncSession]) -> None:
+    """Outside development and test, refuse any database login but an unprivileged akesis_worker."""
+    if settings.environment.lower() in ("development", "test"):
+        return
+    async with sessions() as session:
+        acceptable = await session.scalar(
+            text(
+                "SELECT current_user = 'akesis_worker' "
+                "AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user "
+                "AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls)) "
+                "AND NOT EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles r "
+                "ON r.oid = m.member WHERE r.rolname = current_user) "
+                "AND NOT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public' "
+                "AND pg_has_role(current_user, tableowner, 'MEMBER'))"
+            )
+        )
+    if not acceptable:
+        raise SystemExit("akesis-worker: DATABASE_URL must use the unprivileged akesis_worker role")
+
+
 async def run() -> None:
     require_worker_role()
     configure_logging(settings.log_level)
+    await require_unprivileged_db_role(get_session_factory())
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGTERM, signal.SIGINT):
