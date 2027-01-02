@@ -131,6 +131,10 @@ class CodebaseContextResolver:
             owner=failure_context.repository_owner,
             name=failure_context.repository_name,
             head_sha=failure_context.commit_sha,
+            run_id=failure_context.run_id,
+            run_attempt=(
+                failure_context.provenance.run_attempt if failure_context.provenance else None
+            ),
         )
         require_verified_provenance()
         return await self._resolve_context_unchecked(failure_context, token)

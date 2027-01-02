@@ -4,6 +4,7 @@ These tests pin the structure that keeps ADR-0010's hold unconditional: gates ru
 webhook path never schedules remediation, and no test-only switch can change the hold.
 """
 
+import ast
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -62,34 +63,46 @@ async def test_mutation_pull_request_refuses_before_preflight_or_checkout(
     verify.assert_not_awaited()
 
 
-def _call_sites(name: str) -> list[str]:
+_WORKER = "src/packages/shared/webhook_worker.py"
+_ORCHESTRATOR = "src/packages/shared/remediation_orchestrator.py"
+# Where each entry point may be referenced at all: a call, an alias or a bound-method hand-off.
+_CENSUS = {
+    "process_failure": [_WORKER],
+    "resume_approval": [_WORKER],
+    "_process_failure_unchecked": [_ORCHESTRATOR],
+    "_resume_approval_unchecked": [_ORCHESTRATOR],
+    "_create_pull_request_unchecked": ["src/packages/shared/mutation_service.py"],
+}
+
+
+def _references(source: str) -> list[str]:
+    """Entry-point names used as an attribute, a bare name or an exact string (getattr)."""
     hits: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Attribute):
+            hits.append(node.attr)
+        elif isinstance(node, ast.Name):
+            hits.append(node.id)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            hits.append(node.value)
+    return [hit for hit in hits if hit in _CENSUS]
+
+
+def test_entry_point_census_has_no_unexpected_reference() -> None:
+    """Remediation entry points are referenced only where the census says they may be."""
+    found: dict[str, list[str]] = {name: [] for name in _CENSUS}
     for path in sorted((REPO / "src").rglob("*.py")):
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            if f"{name}(" in line and not line.lstrip().startswith(("def ", "async def ", "#")):
-                hits.append(f"{path.relative_to(REPO)}:{number}")
-    return hits
+        for name in _references(path.read_text(encoding="utf-8")):
+            found[name].append(str(path.relative_to(REPO)))
+    assert found == _CENSUS
 
 
-def test_entry_point_census_has_no_unexpected_call_site() -> None:
-    """Public remediation entry points are called only where the census says they may be."""
-    assert _call_sites("process_failure") == []
-    # Phase 1.14c: only the remediation worker resumes approvals; the API never does.
-    worker = "src/packages/shared/webhook_worker.py"
-    assert _call_sites("resume_approval") == [
-        f"{worker}:" + _line_of(worker, "await self._orchestrator.resume_approval(approval_id)")
-    ]
-    # The unchecked bodies are reached only from their gated public methods.
-    assert len(_call_sites("_process_failure_unchecked")) == 1
-    assert len(_call_sites("_resume_approval_unchecked")) == 1
-    assert len(_call_sites("_create_pull_request_unchecked")) == 1
-
-
-def _line_of(relative: str, needle: str) -> str:
-    for number, line in enumerate((REPO / relative).read_text().splitlines(), 1):
-        if needle in line:
-            return str(number)
-    raise AssertionError(f"{needle!r} not found in {relative}")
+@pytest.mark.parametrize(
+    "source",
+    ["f = orch.process_failure", 'getattr(orch, "process_failure")', "run(orch.process_failure)"],
+)
+def test_census_sees_aliases_and_getattr(source: str) -> None:
+    assert _references(source) == ["process_failure"]
 
 
 def test_webhook_route_never_schedules_remediation() -> None:

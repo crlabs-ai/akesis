@@ -24,7 +24,6 @@ from src.packages.database.models import PipelineModel, WebhookEventModel
 from src.packages.database.webhook_events import EXHAUSTED_FAILURE_CODE, WebhookEventRepository
 from src.packages.shared import webhook_worker
 from src.packages.shared.remediation_orchestrator import RemediationOrchestrator
-from src.packages.shared.webhook_admission import REMEDIATION_DISABLED_REASON
 from src.packages.shared.webhook_worker import RetryWorker, WorkerConfig
 from src.packages.shared.workflow_provenance import (
     ProvenanceVerificationError,
@@ -245,7 +244,8 @@ async def test_worker_success_admits_without_running_remediation(
     async with database() as db:
         pipeline = await db.get(PipelineModel, row.pipeline_id)
     assert pipeline is not None
-    assert pipeline.failure_reason == REMEDIATION_DISABLED_REASON
+    assert (pipeline.status, pipeline.failure_reason) == ("received", None)
+    assert pipeline.remediation_status is None  # queued only once the logs are final
 
 
 # --- Crash handling and stale recovery -------------------------------------------------------
@@ -565,13 +565,14 @@ async def test_shutdown_during_sleep_returns_promptly(
 
 
 def test_worker_module_reaches_remediation_only_through_the_gated_resume() -> None:
-    # Structural guard. Phase 1.14c moved approved remediation into the worker on purpose. It may
-    # reach the orchestrator only through the gated resume_approval (the hold is its first
-    # statement): never process_failure, and never an unchecked body.
+    # Structural guard. Remediation runs in the worker on purpose. It may reach the orchestrator
+    # only through the gated process_failure and resume_approval (the hold is their first
+    # statement), once each, and never an unchecked body.
     source = Path(webhook_worker.__file__).read_text(encoding="utf-8")
-    for forbidden in ("process_failure", "_unchecked(", "require_verified_provenance"):
+    for forbidden in ("_unchecked(", "require_verified_provenance"):
         assert forbidden not in source, forbidden
     assert source.count(".resume_approval(") == 1
+    assert source.count(".process_failure(") == 1
 
 
 @pytest.mark.asyncio

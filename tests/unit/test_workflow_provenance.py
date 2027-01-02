@@ -145,7 +145,7 @@ async def test_signed_webhook_persists_verified_provenance_without_remediation(
     assert record.failure_context_json is not None
     context = FailureContext.model_validate_json(record.failure_context_json)
     assert context.provenance is not None and context.provenance.source_repository.id == 1
-    assert record.status == "failed"
+    assert record.status == "received" and record.remediation_status is None
 
 
 @pytest.mark.asyncio

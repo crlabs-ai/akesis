@@ -8,14 +8,53 @@ newer outcome.
 
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import ColumnElement, and_, case, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.packages.database.models import PipelineModel
+from src.packages.database.remediation_jobs import PENDING as REMEDIATION_PENDING
+from src.packages.shared.models import PipelineStatus
 
 PENDING, FETCHING, EXTRACTED, UNAVAILABLE = "pending", "fetching", "extracted", "unavailable"
 # Results of `complete`.
 RECORDED, LEASE_LOST, CONTEXT_CHANGED = "recorded", "lease_lost", "context_changed"
+
+
+def _queue_remediation(now: object, *verified: ColumnElement[bool]) -> dict[str, object]:
+    """A final log outcome queues remediation, in the same UPDATE. Only a `received` pipeline
+    that was never queued: a held or failed job can never return to pending from here."""
+    queue = and_(
+        PipelineModel.status == PipelineStatus.RECEIVED.value,
+        PipelineModel.remediation_status.is_(None),
+        *verified,
+    )
+    return {
+        "remediation_status": case(
+            (queue, REMEDIATION_PENDING), else_=PipelineModel.remediation_status
+        ),
+        "remediation_next_attempt_at": case(
+            (queue, now), else_=PipelineModel.remediation_next_attempt_at
+        ),
+    }
+
+
+def _close_unqueued(code: str, *declined: ColumnElement[bool]) -> dict[str, object]:
+    """A `received` pipeline that will never be queued is marked failed in the same UPDATE, so it
+    does not look like it is still running."""
+    close = and_(
+        PipelineModel.status == PipelineStatus.RECEIVED.value,
+        PipelineModel.remediation_status.is_(None),
+        *declined,
+    )
+    return {
+        "status": case((close, PipelineStatus.FAILED.value), else_=PipelineModel.status),
+        "failure_reason": case((close, code), else_=PipelineModel.failure_reason),
+    }
+
+
+def _provenance_rejected(code: str | None) -> bool:
+    """`run_mismatch` is GitHub contradicting the verified run attempt."""
+    return code is not None and (code.startswith("provenance_") or code == "run_mismatch")
 
 
 async def claim_due(
@@ -48,6 +87,11 @@ async def claim_due(
                     log_status=UNAVAILABLE,
                     log_next_attempt_at=None,
                     log_failure_code="log_retrieval_exhausted",
+                    # A recorded retry proves an earlier attempt passed the provenance check.
+                    **_queue_remediation(now, PipelineModel.log_failure_code.is_not(None)),
+                    **_close_unqueued(
+                        "log_retrieval_exhausted", PipelineModel.log_failure_code.is_(None)
+                    ),
                 )
             )
             exhausted += 1
@@ -91,6 +135,11 @@ async def complete(
     }
     if failure_context_json is not None:
         values["failure_context_json"] = failure_context_json
+    if code is not None and _provenance_rejected(code):
+        if status == UNAVAILABLE:
+            values.update(_close_unqueued(code))
+    elif status in (EXTRACTED, UNAVAILABLE):
+        values.update(_queue_remediation(func.now()))
     claim = [
         PipelineModel.pipeline_id == pipeline_id,
         PipelineModel.log_status == FETCHING,

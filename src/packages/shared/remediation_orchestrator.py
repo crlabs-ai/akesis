@@ -192,9 +192,9 @@ class RemediationOrchestrator:
         now = datetime.now(UTC)
 
         async with self.repository_factory() as (_, _, pipe_repo):
-            # 1. Idempotency check: Return existing pipeline if already created
+            # 1. Idempotency check: only an admitted, untouched (`received`) pipeline proceeds
             existing = await pipe_repo.get_by_incident_id(context.incident_id)
-            if existing is not None:
+            if existing is not None and existing.status != PipelineStatus.RECEIVED:
                 logger.info(
                     "pipeline_already_exists_for_incident",
                     incident_id=context.incident_id,
@@ -202,7 +202,7 @@ class RemediationOrchestrator:
                 )
                 return existing
 
-            record = PipelineRecord(
+            record = existing or PipelineRecord(
                 pipeline_id=pipeline_id,
                 incident_id=context.incident_id,
                 repository_owner=context.repository_owner,
@@ -218,7 +218,9 @@ class RemediationOrchestrator:
                 created_at=now,
                 updated_at=now,
             )
-            await pipe_repo.create_pipeline(record)
+            if existing is None:
+                await pipe_repo.create_pipeline(record)
+            pipeline_id = record.pipeline_id
 
         logger.info(
             "pipeline_started",

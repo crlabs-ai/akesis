@@ -22,6 +22,9 @@ Workflow-log stage (Phase 1.10, optional): after verification work, the worker c
 pipelines whose logs are still pending, re-verifies each persisted context against PostgreSQL
 (no network), and only then retrieves and parses that run attempt's logs. A rejected provenance
 check makes no GitHub request. The stage never invokes remediation.
+
+Remediation stage: a pipeline whose log outcome is final is claimed, one at a time, and handed to
+the gated orchestrator entry point. While the hold is active the job is parked as `held`.
 """
 
 import asyncio
@@ -40,15 +43,18 @@ import httpx
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from src.packages.database import approval_jobs, log_jobs
+from src.packages.database import approval_jobs, log_jobs, remediation_jobs
 from src.packages.database.models import PipelineModel, WebhookEventModel
 from src.packages.database.webhook_events import WebhookEventRepository
 from src.packages.sdk.github_app_auth import GitHubAppAuth
 from src.packages.shared.logging import get_logger
-from src.packages.shared.models import FailureContext, WorkflowRunConclusion
+from src.packages.shared.models import FailureContext, PipelineStatus, WorkflowRunConclusion
 from src.packages.shared.persisted_provenance import ProvenanceRejected, verify_context_provenance
 from src.packages.shared.systemd_notify import notify
-from src.packages.shared.webhook_admission import admit_verified_delivery
+from src.packages.shared.webhook_admission import (
+    REMEDIATION_DISABLED_REASON,
+    admit_verified_delivery,
+)
 from src.packages.shared.webhook_retry import classify_retry
 from src.packages.shared.workflow_logs import LogLimits, LogOutcome, retrieve_failure_signal
 from src.packages.shared.workflow_provenance import (
@@ -64,6 +70,10 @@ STATE_DATABASE_UNAVAILABLE = "database_unavailable"
 STATE_ERROR = "error"
 STATE_STOPPED = "stopped"
 STATE_NOT_CONFIGURED = "github_app_not_configured"
+
+# One pre-approval remediation per tick: each can run for the whole remediation deadline, and the
+# other stages (approved work first) must get a turn between them.
+REMEDIATIONS_PER_TICK = 1
 
 _IDENTITY_FIELDS = (
     "installation_id",
@@ -198,8 +208,8 @@ class RetryWorker:
         self._config = config
         self._now = now
         self._random = random_value
-        # Built on first use. Tests inject a double; production always uses the gated
-        # RemediationOrchestrator.resume_approval, whose first statement is the hold.
+        # Built on first use. Tests inject a double; production always uses the gated public
+        # RemediationOrchestrator methods, whose first statement is the hold.
         self._orchestrator = orchestrator
 
     @property
@@ -249,7 +259,8 @@ class RetryWorker:
             if progress is not None:
                 progress()
         await self._log_stage(stop, progress, summary)
-        await self._approval_stage(stop, progress, summary)
+        await self._approval_stage(stop, progress, summary)  # human-approved work goes first
+        await self._remediation_stage(stop, progress, summary)
         return summary
 
     def _count(self, summary: TickSummary, name: str) -> None:
@@ -299,6 +310,11 @@ class RetryWorker:
                 token = await verify_context_provenance(context, session=session)
             except (ProvenanceRejected, ValueError) as error:
                 code = error.code if isinstance(error, ProvenanceRejected) else "malformed"
+                if code == "unavailable":
+                    # "Could not check" is not "rejected": write nothing, so the lease expires
+                    # and the row is reclaimed as a new attempt within its budget.
+                    self._count(summary, "logs_provenance_unavailable")
+                    return
                 outcome = LogOutcome("unavailable", f"provenance_{code}")
                 result = await self._finish_logs(pipeline_id, attempt, outcome, None)
                 self._count(
@@ -390,6 +406,137 @@ class RetryWorker:
             )
         return result
 
+    async def _remediation_stage(
+        self,
+        stop: asyncio.Event | None,
+        progress: Callable[[], None] | None,
+        summary: TickSummary,
+    ) -> None:
+        """Hand queued pipelines to the gated orchestrator, one claim at a time.
+
+        Uses the same deadline, lease and attempt budget as approved remediation.
+        """
+        config = self._config.approval_execution
+        if config is None:
+            return
+        for _ in range(REMEDIATIONS_PER_TICK):
+            if stop is not None and stop.is_set():
+                return  # nothing is claimed ahead of execution, so nothing needs releasing
+            async with self._sessions() as session:
+                async with session.begin():
+                    claim, exhausted = await remediation_jobs.claim_due(
+                        session,
+                        now=self._now(),
+                        lease_seconds=config.lease_seconds,
+                        max_attempts=config.max_attempts,
+                    )
+            if exhausted:
+                self._count(summary, "pipeline_remediation_exhausted")
+                continue
+            if claim is None:
+                return
+            await self._remediate(*claim, config, summary)
+            if progress is not None:
+                progress()
+
+    async def _remediate(
+        self, pipeline_id: str, attempt: int, config: ApprovalExecutionConfig, summary: TickSummary
+    ) -> None:
+        """One claimed attempt. Only a `received` pipeline is ever handed over, so a reclaim
+        never repeats diagnosis, sandbox validation or the Slack card."""
+        from src.packages.shared.provenance import UnverifiedProvenanceError
+        from src.packages.shared.remediation_orchestrator import RemediationOrchestrator
+
+        async with self._sessions() as session:
+            pipeline = await session.get(PipelineModel, pipeline_id)
+        retry_code: str | None = None
+        status = remediation_jobs.FAILED
+        code: str | None = "remediation_state_unknown"
+        try:
+            if pipeline is not None and pipeline.status == PipelineStatus.RECEIVED.value:
+                context = FailureContext.model_validate_json(pipeline.failure_context_json or "")
+                if self._orchestrator is None:
+                    self._orchestrator = RemediationOrchestrator()
+                async with asyncio.timeout(config.deadline_seconds):
+                    await self._orchestrator.process_failure(context)
+                status, code = remediation_jobs.COMPLETED, None  # the pipeline holds the result
+        except UnverifiedProvenanceError:
+            async with self._sessions() as session:
+                async with session.begin():
+                    result = await remediation_jobs.hold(
+                        session, pipeline_id, attempt, reason=REMEDIATION_DISABLED_REASON
+                    )
+            self._record_pipeline_remediation(
+                summary, pipeline_id, attempt, "held", result, remediation_jobs.HOLD_CODE
+            )
+            return
+        except ProvenanceRejected as error:
+            code = f"provenance_{error.code}"
+            if error.code == "unavailable":
+                retry_code = code
+        except ValueError:
+            code = "malformed_context"
+        except TimeoutError:
+            # Terminal: the pipeline may already be past `received`, so a retry could only end as
+            # remediation_state_unknown and lose the cause.
+            code = "remediation_deadline_exceeded"
+        except Exception as error:
+            # Never log str(error): it can carry API responses. Retried within the budget.
+            logger.error(
+                "remediation_attempt_error",
+                pipeline_id=pipeline_id,
+                error_type=type(error).__name__,
+            )
+            retry_code = "remediation_error"
+        next_attempt_at = None
+        if retry_code is not None:
+            status, code = remediation_jobs.PENDING, retry_code
+            next_attempt_at = classify_retry(
+                {},
+                attempt,
+                now=self._now(),
+                base_delay=self._config.base_delay_seconds,
+                max_delay=self._config.max_delay_seconds,
+                provider_ceiling=self._config.provider_ceiling_seconds,
+                random_value=self._random,
+            ).next_retry_at
+        async with self._sessions() as session:
+            async with session.begin():
+                result = await remediation_jobs.complete(
+                    session,
+                    pipeline_id,
+                    attempt,
+                    status=status,
+                    code=code,
+                    next_attempt_at=next_attempt_at,
+                )
+        outcome = "retry" if retry_code is not None else status
+        self._record_pipeline_remediation(summary, pipeline_id, attempt, outcome, result, code)
+
+    def _record_pipeline_remediation(
+        self,
+        summary: TickSummary,
+        pipeline_id: str,
+        attempt: int,
+        outcome: str,
+        result: str,
+        code: str | None,
+    ) -> None:
+        if result != remediation_jobs.RECORDED:
+            self._count(summary, "pipeline_remediation_lease_lost")
+            logger.warning(
+                "remediation_write_refused", pipeline_id=pipeline_id, attempt=attempt, reason=result
+            )
+            return
+        self._count(summary, f"pipeline_remediation_{outcome}")
+        logger.info(
+            "remediation_recorded",
+            pipeline_id=pipeline_id,
+            attempt=attempt,
+            outcome=outcome,
+            code=code,
+        )
+
     async def _approval_stage(
         self,
         stop: asyncio.Event | None,
@@ -437,7 +584,6 @@ class RetryWorker:
         is parked with its attempt refunded. A pipeline left `mutating` by an earlier attempt is
         never retried automatically, so a PR cannot be created twice.
         """
-        from src.packages.shared.models import PipelineStatus
         from src.packages.shared.provenance import UnverifiedProvenanceError
         from src.packages.shared.remediation_orchestrator import (
             OrchestrationError,

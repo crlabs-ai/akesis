@@ -12,7 +12,7 @@ from src.packages.shared.models import (
     FailureContext,
     RemediationDirection,
 )
-from src.packages.shared.persisted_provenance import ProvenanceRejected
+from src.packages.shared.persisted_provenance import ProvenanceRejected, require_bound_token
 from src.packages.shared.prompt_builder import DiagnosticPromptBuilder
 
 logger = get_logger("akesis.diagnostic_service")
@@ -37,6 +37,16 @@ class DiagnosticService:
         provenance: object | None = None,
     ) -> DiagnosticResult:
         """Executes single-call diagnosis with codebase evidence and schema validation."""
+        # Required on every path, including supplied evidence: nothing reaches the LLM without it.
+        require_bound_token(
+            provenance,
+            incident_id=context.incident_id,
+            owner=context.repository_owner,
+            name=context.repository_name,
+            head_sha=context.commit_sha,
+            run_id=context.run_id,
+            run_attempt=context.provenance.run_attempt if context.provenance else None,
+        )
         start_time = time.perf_counter()
         logger.info(
             "diagnostic_started",

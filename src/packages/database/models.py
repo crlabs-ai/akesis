@@ -407,6 +407,16 @@ class PipelineModel(Base):
         DateTime(timezone=True), nullable=True
     )
     log_failure_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Remediation queue: pending -> running -> completed | failed | held. NULL means never queued.
+    # While running, remediation_next_attempt_at is the claim lease; otherwise the retry time.
+    remediation_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    remediation_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    remediation_next_attempt_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    remediation_failure_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     proposal_json: Mapped[str | None] = mapped_column(
         Text,
         nullable=True,
@@ -455,6 +465,7 @@ class PipelineModel(Base):
             name="fk_pipelines_generation",
             ondelete="RESTRICT",
         ),
+        Index("ix_pipelines_remediation_due", "remediation_status", "remediation_next_attempt_at"),
     )
 
 

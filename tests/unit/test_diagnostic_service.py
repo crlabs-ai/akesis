@@ -1,3 +1,4 @@
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
@@ -17,6 +18,7 @@ from src.packages.shared.models import (
     RemediationDirection,
     WorkflowRunConclusion,
 )
+from tests.support.tokens import issued_token
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -130,7 +132,9 @@ async def test_diagnostic_service_success(sample_failure_context: FailureContext
         context_resolver=cast(Any, _NoEvidenceResolver()),
         llm_client=MockLLMClient(proposal=expected_proposal),
     )
-    result = await service.diagnose_failure(sample_failure_context)
+    result = await service.diagnose_failure(
+        sample_failure_context, provenance=issued_token(sample_failure_context)
+    )
 
     assert result.incident_id == "inc_diag_test_01"
     assert result.proposal.category == FailureCategory.TEST
@@ -148,7 +152,9 @@ async def test_diagnostic_service_fallback_on_auth_error(
         context_resolver=cast(Any, _NoEvidenceResolver()),
         llm_client=MockLLMClient(raise_exc=LLMAuthError("Invalid API key", status_code=401)),
     )
-    result = await service.diagnose_failure(sample_failure_context)
+    result = await service.diagnose_failure(
+        sample_failure_context, provenance=issued_token(sample_failure_context)
+    )
 
     assert result.incident_id == "inc_diag_test_01"
     assert result.proposal.evidence_sufficiency == "insufficient"
@@ -166,7 +172,9 @@ async def test_diagnostic_service_fallback_on_timeout(
         context_resolver=cast(Any, _NoEvidenceResolver()),
         llm_client=MockLLMClient(raise_exc=LLMTimeoutError("Request timed out")),
     )
-    result = await service.diagnose_failure(sample_failure_context)
+    result = await service.diagnose_failure(
+        sample_failure_context, provenance=issued_token(sample_failure_context)
+    )
 
     assert result.proposal.confidence_score == 0.0
     assert result.human_review_required is True
@@ -221,7 +229,9 @@ async def test_diagnostic_service_with_codebase_evidence(
         context_resolver=cast(Any, _StaticEvidenceResolver(package)),
         llm_client=MockLLMClient(proposal=expected_proposal),
     )
-    result = await service.diagnose_failure(sample_failure_context)
+    result = await service.diagnose_failure(
+        sample_failure_context, provenance=issued_token(sample_failure_context)
+    )
 
     assert result.evidence_package is not None
     assert result.proposal.confidence_score == 0.98
@@ -275,7 +285,9 @@ async def test_supplied_evidence_for_other_work_fails_closed(
     service = DiagnosticService(llm_client=llm, context_resolver=cast(Any, resolver))
     with pytest.raises(ProvenanceRejected) as rejected:
         await service.diagnose_failure(
-            sample_failure_context, evidence_package=_evidence(sample_failure_context, **overrides)
+            sample_failure_context,
+            provenance=issued_token(sample_failure_context),
+            evidence_package=_evidence(sample_failure_context, **overrides),
         )
     assert rejected.value.code == "binding"
     assert resolver.calls == 0
@@ -291,7 +303,11 @@ async def test_supplied_evidence_is_used_without_another_resolution(
         context_resolver=cast(Any, resolver),
     )
     package = _evidence(sample_failure_context)
-    result = await service.diagnose_failure(sample_failure_context, evidence_package=package)
+    result = await service.diagnose_failure(
+        sample_failure_context,
+        provenance=issued_token(sample_failure_context),
+        evidence_package=package,
+    )
     assert resolver.calls == 0
     assert result.incident_id == sample_failure_context.incident_id
 
@@ -305,6 +321,79 @@ async def test_missing_evidence_still_resolves_exactly_once(
         llm_client=MockLLMClient(raise_exc=LLMTimeoutError("slow")),
         context_resolver=cast(Any, resolver),
     )
-    result = await service.diagnose_failure(sample_failure_context)
+    result = await service.diagnose_failure(
+        sample_failure_context, provenance=issued_token(sample_failure_context)
+    )
     assert resolver.calls == 1
     assert result.proposal.is_fixable is False  # fallback stays non-fixable
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("supplied_evidence", [True, False])
+@pytest.mark.parametrize("token", ["missing", "forged", "other_commit"])
+async def test_no_llm_call_without_a_bound_token(
+    token: str, supplied_evidence: bool, sample_failure_context: FailureContext
+) -> None:
+    from types import SimpleNamespace
+
+    from src.packages.shared.persisted_provenance import ProvenanceRejected
+
+    context = sample_failure_context
+    provenance: object | None = None
+    if token == "forged":  # looks right, was never issued by verification
+        provenance = SimpleNamespace(
+            incident_id=context.incident_id,
+            owner=context.repository_owner,
+            name=context.repository_name,
+            head_sha=context.commit_sha,
+        )
+    if token == "other_commit":
+        provenance = issued_token(context.model_copy(update={"commit_sha": "ffffffffffff"}))
+    resolver = _CountingResolver()
+    service = DiagnosticService(
+        llm_client=MockLLMClient(raise_exc=AssertionError("LLM must not be called")),
+        context_resolver=cast(Any, resolver),
+    )
+    package = _evidence(context) if supplied_evidence else None
+
+    with pytest.raises(ProvenanceRejected):
+        await service.diagnose_failure(context, evidence_package=package, provenance=provenance)
+    assert resolver.calls == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("overrides", "code"),
+    [
+        ({"verified_at": datetime.now(UTC) - timedelta(hours=25)}, "stale"),
+        ({"run_id": 1}, "binding"),
+    ],
+)
+async def test_expired_or_other_run_token_is_refused(
+    overrides: dict[str, Any], code: str, sample_failure_context: FailureContext
+) -> None:
+    from src.packages.shared.persisted_provenance import ProvenanceRejected
+
+    service = DiagnosticService(
+        llm_client=MockLLMClient(raise_exc=AssertionError("LLM must not be called")),
+        context_resolver=cast(Any, _CountingResolver()),
+    )
+    token = issued_token(sample_failure_context, **overrides)
+    with pytest.raises(ProvenanceRejected) as rejected:
+        await service.diagnose_failure(sample_failure_context, provenance=token)
+    assert rejected.value.code == code
+
+
+def test_token_for_another_run_attempt_is_refused(sample_failure_context: FailureContext) -> None:
+    from src.packages.shared.persisted_provenance import ProvenanceRejected, require_bound_token
+
+    context = sample_failure_context
+    with pytest.raises(ProvenanceRejected) as rejected:
+        require_bound_token(
+            issued_token(context, run_attempt=2),
+            owner=context.repository_owner,
+            name=context.repository_name,
+            head_sha=context.commit_sha,
+            run_attempt=1,
+        )
+    assert rejected.value.code == "binding"

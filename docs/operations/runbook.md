@@ -131,11 +131,28 @@ Recording a Slack approval queues one job on the approval row (`approvals.execut
 | `completed` | The remediation finished. | None. |
 | `failed` | Terminal. `execution_failure_code` gives the reason: `binding_mismatch` or `provenance_*` (approval, provenance, approver or proposal no longer match), `mutation_state_unknown` (an earlier attempt was cut off mid-mutation; never retried automatically, so no PR is duplicated), or `remediation_retries_exhausted`. | Investigate. For `mutation_state_unknown`, check the remediation branch and PR on GitHub before doing anything. |
 
-**Condition-6 rollout (deliberate recovery):** once the hold is formally superseded, move held jobs back to the queue with `sudo -u akesis-worker sh -c 'cd /etc/akesis/worker && PYTHONPATH=/opt/akesis /opt/akesis/.venv/bin/python -m src.apps.worker.requeue_held --all'`, or name approval IDs instead of `--all`. Only approved, held rows are touched. While the hold is still active, a requeued job is simply held again, without consuming an attempt.
+**Condition-6 rollout (deliberate recovery):** once the hold is formally superseded, move held jobs back to the queue with `sudo -u akesis-worker sh -c 'cd /etc/akesis/worker && PYTHONPATH=/opt/akesis /opt/akesis/.venv/bin/python -m src.apps.worker.requeue_held --all'`, or name approval or pipeline IDs instead of `--all`. This requeues held approved remediations and held pre-diagnosis jobs; only held rows are touched. Provenance older than 24 hours is then rejected as stale. While the hold is still active, a requeued job is simply held again, without consuming an attempt.
 
-Every run emits one `remediation_requeue` JSON event (kept by journald) with the invoking OS UID and user name as the kernel reports them, the host and PID, a UTC timestamp, what was requested, the exact approval IDs requeued, their count and the resulting state (`pending`). **Authorization limitation:** there is no operator authentication yet. Anyone who can run the tool with the worker's database credentials can requeue, and the recorded identity is the OS account that ran it (`identity_verified: false`), not the person behind a shared or `sudo`-assumed account. Restrict who can become `akesis-worker`, and keep the event with the change record. The hold, not this tool, is what prevents execution.
+Every run emits one `remediation_requeue` JSON event (kept by journald) with the invoking OS UID and user name as the kernel reports them, the host and PID, a UTC timestamp, what was requested, the exact approval and pipeline IDs requeued, their count and the resulting state (`pending`). **Authorization limitation:** there is no operator authentication yet. Anyone who can run the tool with the worker's database credentials can requeue, and the recorded identity is the OS account that ran it (`identity_verified: false`), not the person behind a shared or `sudo`-assumed account. Restrict who can become `akesis-worker`, and keep the event with the change record. The hold, not this tool, is what prevents execution.
 
 **Logs:** `remediation_recorded` (outcome and code), `remediation_write_refused` (lease lost; another attempt owns the row), `remediation_attempt_error` (exception type only), `remediation_requeue` (operator requeue audit).
+
+### Runbook 3c: Pre-Diagnosis Remediation Jobs
+A `received` pipeline is queued (`pipelines.remediation_status`) when its log outcome is final. The worker runs at most one per tick, after approved jobs.
+
+| `remediation_status` | Meaning | Moves to |
+| :--- | :--- | :--- |
+| `NULL` | Never queued: logs not final, provenance rejected (`log_failure_code` is `provenance_*` or `run_mismatch`), log retries exhausted without one recorded retry (in both cases a `received` pipeline is marked `failed` with that code as `failure_reason`), or admitted before this change. | `pending`, by the log stage only. |
+| `pending` | Queued, or waiting for a retry (`remediation_next_attempt_at`). | `running` when claimed. |
+| `running` | Claimed; `remediation_next_attempt_at` is the lease. Do not edit by hand. | `completed`, `held`, `failed`, or `pending` (unexpected error, or reclaim after the lease). |
+| `held` | The hold refused it. Attempts are refunded; the pipeline stays `received`. | `pending`, only by `requeue_held`. |
+| `completed` | The orchestrator finished; the pipeline `status` holds the result. | Terminal. |
+| `failed` | `remediation_failure_code`: `provenance_*`, `malformed_context`, `remediation_deadline_exceeded`, `remediation_state_unknown` or `remediation_retries_exhausted`. An unfinished pipeline is marked `failed` too. | Terminal. Re-run the workflow. |
+
+* **Pipelines held before this change** (`status = failed`, `remediation_status` NULL) are intentionally not requeued (owner decision: no backfill). Recovery is to re-run the workflow.
+* **Deploy order:** apply the migration, then deploy the worker before or together with the API. An old worker finalizes logs without queuing the job.
+* **Before the hold is lifted:** the heartbeat max age (`WORKER_HEARTBEAT_MAX_AGE_SECONDS`, default 300 s) must be reconciled with the remediation deadline (`REMEDIATION_DEADLINE_SECONDS`, default 480 s), or a healthy long remediation reads as a dead worker.
+* **Also before the hold is lifted:** (1) `akesis_worker` has no UPDATE on `diagnosis_id`, `proposal_id`, `approval_id`, `proposal_json` or `validation_json`, so `process_failure` would fail in the worker. The grant migration must keep the approved proposal unchangeable (for example a write-once trigger) and test the whole method under the role. (2) A job that ends between the `awaiting_approval` write and the approval insert leaves a pipeline nobody can decide; close it when no approval row exists.
 
 ### Runbook 3a: Validation Executor (remote mode)
 * **Symptom:** validation shows `infrastructure_error` with "Validation executor ..." in `stderr`.

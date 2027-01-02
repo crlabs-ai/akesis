@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added (remediation handover; the ADR-0010 hold stays on)
+* **Migration `0015_pipeline_remediation`** adds a remediation queue to `pipelines` and grants `akesis_worker` the queue columns. Existing rows are not backfilled.
+* **Worker remediation stage.** Admission now records pipelines as `received`. A final log outcome queues them; the worker hands one per tick to the orchestrator, after approved work. While the hold is active each job is parked as `held`. `requeue_held` also accepts pipeline IDs.
+* **Diagnosis** now requires a bound, unexpired provenance token on every path.
+
 ### Added (least-privilege worker database role, ADR-0010 blocker 4)
 * **Migration `0014_worker_role`** creates `akesis_worker` without login: column-level grants, row-level security on `approvals` and `pipelines`, and guard triggers on approval execution and webhook deliveries. Run it in a maintenance window. The operator enables the role (deployment guide, Step 1). Outside development and test the worker refuses any other login.
 

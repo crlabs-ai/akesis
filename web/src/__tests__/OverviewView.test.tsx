@@ -204,6 +204,13 @@ describe('countStages', () => {
     const held = { ...at('failed'), failure_reason: 'Remediation disabled pending verified sandbox implementation' }
     const broken = { ...at('failed'), failure_reason: 'validation failed' }
     expect(countStages([held, held, broken])).toMatchObject({ held: 2, stopped: 1 })
+    // A job the worker parked stays `received`: held, not progressing through a stage.
+    const parked = { ...held, status: 'received' as const }
+    expect(countStages([parked, at('received')])).toMatchObject({ held: 1, failure: 1 })
+    // Rejected provenance and spent log retries are stops, not the hold.
+    const rejected = { ...at('failed'), failure_reason: 'provenance_stale' }
+    const exhausted = { ...at('failed'), failure_reason: 'log_retrieval_exhausted' }
+    expect(countStages([rejected, exhausted])).toMatchObject({ held: 0, stopped: 2, failure: 0 })
   })
 })
 

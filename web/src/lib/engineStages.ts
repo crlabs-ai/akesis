@@ -18,13 +18,17 @@ export const ENGINE_STAGES = [
 ] as const
 
 /**
- * Admission records a verified failure as `failed` with this reason (webhook_admission.py,
- * REMEDIATION_DISABLED_REASON). It is the hold working, not a remediation failure.
+ * The worker parks a job the hold refused and records this reason on the `received` pipeline
+ * (webhook_admission.py, REMEDIATION_DISABLED_REASON); older rows carry it with `failed`. It is the
+ * hold working, not a remediation failure.
  */
 const HOLD_REASON_PREFIX = 'Remediation disabled'
 
 export function isHeld(pipeline: PipelineSummary): boolean {
-  return pipeline.status === 'failed' && (pipeline.failure_reason ?? '').startsWith(HOLD_REASON_PREFIX)
+  return (
+    (pipeline.status === 'received' || pipeline.status === 'failed') &&
+    (pipeline.failure_reason ?? '').startsWith(HOLD_REASON_PREFIX)
+  )
 }
 
 export type StageCounts = Record<string, number>
@@ -38,8 +42,8 @@ export function countStages(pipelines: PipelineSummary[]): StageCounts {
   for (const stage of ENGINE_STAGES) counts[stage.key] = 0
   for (const pipeline of pipelines) {
     const stage = ENGINE_STAGES.find((s) => (s.statuses as readonly string[]).includes(pipeline.status))
-    if (stage) counts[stage.key] += 1
-    else if (isHeld(pipeline)) counts.held += 1
+    if (isHeld(pipeline)) counts.held += 1
+    else if (stage) counts[stage.key] += 1
     else if (pipeline.status === 'failed' || pipeline.status === 'rejected') counts.stopped += 1
     else counts.other += 1
   }
