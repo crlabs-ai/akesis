@@ -1,0 +1,3 @@
+# Reviewed Trivy suppressions (docs/engineering/secure-development-lifecycle.md, "False positives").
+# One ID per line, each preceded by: # <reason>, <reviewer>, expires <YYYY-MM-DD>
+# Append exp:<YYYY-MM-DD> to the ID (e.g. `CVE-2026-0000 exp:2027-03-31`) so the suppression lapses.

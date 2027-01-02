@@ -1,0 +1,106 @@
+name: Security
+
+# Secret, dependency, container, configuration and Akesis-policy checks
+# (docs/engineering/security-tooling.md). Each job is reported separately and is not yet a
+# required check; findings are reviewed, then fixed or suppressed in a reviewed file
+# (.gitleaksignore, .trivyignore, `# nosemgrep: <id> -- <reason>`).
+#
+# Scanners run from images pinned by digest. Nothing here uses repository secrets, uploads
+# results to a third party, or runs on pull_request_target.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GITLEAKS_IMAGE: zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+  TRIVY_IMAGE: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+  SEMGREP_IMAGE: semgrep/semgrep:1.188.0@sha256:6b9720fe4840fd9469f9189ce61a8cfa5ff6200c786e7ef5a822c3ec58f880c8
+
+jobs:
+  secrets:
+    name: Secrets (gitleaks, full history)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository with history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # --redact keeps secret values out of the log; findings show rule, file, line and commit.
+      - name: Scan Git history
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" "$GITLEAKS_IMAGE"
+          git /repo --redact --no-banner --exit-code 1
+          --gitleaks-ignore-path /repo/.gitleaksignore
+
+  dependencies-and-config:
+    name: Dependencies, licences & config (Trivy fs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Lockfiles are the source of truth: uv.lock and web/package-lock.json. Nothing is upgraded.
+      # Secret scanning is gitleaks' job, so Trivy's secret scanner is off here.
+      - name: Scan lockfiles, Dockerfiles, compose and workflows
+        run: >-
+          docker run --rm -v "$PWD:/src:ro" "$TRIVY_IMAGE"
+          fs --scanners vuln,misconfig,license --severity HIGH,CRITICAL
+          --ignorefile /src/.trivyignore --exit-code 1 /src
+
+  container-image:
+    name: Validator image (Trivy image)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the validator image
+        run: docker build -f docker/Dockerfile.validator -t akesis-validator:scan docker
+
+      # Scan an exported tarball so the scanner never gets the Docker socket.
+      - name: Scan the image
+        run: |
+          docker save akesis-validator:scan -o "$RUNNER_TEMP/validator.tar"
+          docker run --rm -v "$RUNNER_TEMP:/scan:ro" -v "$PWD:/src:ro" "$TRIVY_IMAGE" \
+            image --input /scan/validator.tar --scanners vuln --severity HIGH,CRITICAL \
+            --ignore-unfixed --ignorefile /src/.trivyignore --exit-code 1
+
+  akesis-policy:
+    name: Akesis policy rules (Semgrep)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Rule fixtures first, so a broken rule cannot pass silently. Only the local Akesis rules
+      # run: generic SAST is CodeQL's job. --metrics=off sends nothing to Semgrep.
+      - name: Test the rules, then scan
+        run: >-
+          docker run --rm -v "$PWD:/src:ro" -w /src "$SEMGREP_IMAGE" sh -c
+          'semgrep --test --metrics=off .semgrep/ &&
+          semgrep scan --metrics=off --disable-version-check --config .semgrep/akesis.yml --error'

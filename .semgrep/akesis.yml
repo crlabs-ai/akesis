@@ -1,0 +1,222 @@
+# Akesis-specific invariants (docs/engineering/security-tooling.md).
+# Generic SAST is CodeQL's job; these rules only encode project decisions CodeQL cannot know.
+# Test: semgrep --test --metrics=off .semgrep/   (fixtures: .semgrep/akesis.py)
+# Suppress a finding only with `# nosemgrep: <rule-id> -- <reason>` and a reviewer's agreement.
+
+rules:
+  # --- ADR-0010: the remediation hold stays unconditional ---------------------------------------
+  - id: akesis-provenance-gate-not-unconditional
+    languages: [python]
+    severity: ERROR
+    message: >-
+      require_verified_provenance() must stay a docstring plus one unconditional raise (ADR-0010).
+      Lifting the hold needs an approved ADR, not a code change.
+    patterns:
+      - pattern: |
+          def require_verified_provenance(...):
+              ...
+      - pattern-not: |
+          def require_verified_provenance() -> None:
+              "..."
+              raise UnverifiedProvenanceError(...)
+    # The gate lives in src/packages/shared/provenance.py. Without this, the CI scan of the whole
+    # repository would also report the rule's own `ruleid:` fixture in .semgrep/akesis.py.
+    paths:
+      include: ["src/**"]
+
+  - id: akesis-provenance-gate-swallowed
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The ADR-0010 hold is caught here. Let UnverifiedProvenanceError propagate; catching it turns
+      the gate into a no-op.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              try:
+                  ...
+                  require_verified_provenance()
+                  ...
+              except $E:
+                  ...
+          - pattern: |
+              with contextlib.suppress(...):
+                  ...
+                  require_verified_provenance()
+                  ...
+          - pattern: |
+              with suppress(...):
+                  ...
+                  require_verified_provenance()
+                  ...
+      # A handler that only re-raises is fine.
+      - pattern-not: |
+          try:
+              ...
+          except $E:
+              ...
+              raise
+    paths:
+      include: ["src/**", "alembic/**"]
+
+  - id: akesis-provenance-gate-replaced
+    languages: [python]
+    severity: ERROR
+    message: Application code must not rebind or monkeypatch the ADR-0010 hold.
+    pattern-either:
+      - pattern: $M.require_verified_provenance = $X
+      - pattern: setattr($M, "require_verified_provenance", ...)
+    paths:
+      include: ["src/**", "alembic/**"]
+
+  # --- GitHub client boundary ---------------------------------------------------------------------
+  - id: akesis-installation-token-outside-boundary
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Installation tokens may be minted only at the approved call sites listed in this rule. Do not
+      call installation_token() from anywhere else without a reviewed change to that list.
+    pattern: $X.installation_token(...)
+    paths:
+      include: ["src/**"]
+      # ponytail: path census of today's approved call sites; a single guarded client is planned (Phase 3B P2), not implemented.
+      exclude:
+        - src/packages/sdk/github_app_auth.py
+        - src/packages/shared/source_snapshot.py
+        - src/packages/shared/workflow_logs.py
+        - src/packages/shared/workflow_provenance.py
+        - src/packages/shared/mutation_service.py
+        - src/apps/api/workspaces.py
+
+  - id: akesis-raw-github-api-endpoint
+    languages: [python]
+    severity: WARNING
+    message: >-
+      New reference to the GitHub REST API host outside the approved client modules. GitHub
+      requests belong in one of the approved client modules listed in this rule.
+    pattern-regex: '"https://api\.github\.com/?"'
+    paths:
+      include: ["src/**"]
+      exclude:
+        - src/packages/shared/config.py
+        - src/packages/sdk/github_app_auth.py
+        - src/packages/sdk/github_git_source.py
+        - src/packages/shared/workflow_provenance.py
+        - src/apps/api/auth.py
+        - src/apps/api/routes.py
+
+  # --- Tenancy ------------------------------------------------------------------------------------
+  - id: akesis-route-takes-raw-workspace-id
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A route receives workspace_id directly. Take `scope: Scope` instead, so membership is checked
+      by tenancy.authorize() on every request and the query is filtered by WorkspaceScope.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              @$R.$METHOD(...)
+              async def $F(..., workspace_id: $T, ...):
+                  ...
+          - pattern: |
+              @$R.$METHOD(...)
+              def $F(..., workspace_id: $T, ...):
+                  ...
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(get|post|put|patch|delete|api_route)$
+    paths:
+      include: ["src/apps/api/**"]
+
+  - id: akesis-payload-workspace-id
+    languages: [python]
+    severity: ERROR
+    message: >-
+      workspace_id read from a payload. Tenancy comes from the authorized WorkspaceScope or from the
+      installation-link generation, never from request or webhook content.
+    pattern-either:
+      - pattern: $P["workspace_id"]
+      - pattern: $P.get("workspace_id", ...)
+    paths:
+      include: ["src/apps/**", "src/packages/shared/**"]
+
+  # --- Database -----------------------------------------------------------------------------------
+  - id: akesis-sql-built-from-strings
+    languages: [python]
+    severity: ERROR
+    message: SQL text built by string formatting. Use bound parameters (`text("... :name")`, params).
+    pattern-either:
+      - pattern: text(f"...")
+      - pattern: text("..." % ...)
+      - pattern: text("...".format(...))
+      - pattern: text("..." + $X)
+      - pattern: $DB.execute(f"...", ...)
+      - pattern: $DB.exec_driver_sql(f"...", ...)
+    paths:
+      include: ["src/**"]
+
+  - id: akesis-transaction-across-network-io
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Network I/O inside an open database transaction. Holding row locks across an HTTP call ties
+      lock duration to a remote service; read, commit, call, then re-check and persist.
+    patterns:
+      - pattern-inside: |
+          async with $S.begin():
+              ...
+      - pattern-either:
+          - pattern: await $C.request(...)
+          - pattern: await $C.get(...)
+          - pattern: await $C.post(...)
+          - pattern: await $C.put(...)
+          - pattern: await $C.patch(...)
+          - pattern: await $C.delete(...)
+          - pattern: await $C.send(...)
+          - pattern: await $C.installation_token(...)
+      - metavariable-regex:
+          metavariable: $C
+          regex: (?i).*(client|api|http|github|auth|slack).*
+    paths:
+      include: ["src/**"]
+
+  - id: akesis-migration-weakens-integrity
+    languages: [python]
+    severity: ERROR
+    message: >-
+      An upgrade() disables or drops database integrity machinery (triggers, akesis_* functions,
+      replication-role bypass). ADR-0013 (accepted, not yet implemented) requires immutable
+      ownership; weakening database integrity needs an approved ADR.
+    patterns:
+      - pattern-regex: (?i)(drop\s+trigger|disable\s+trigger|session_replication_role|drop\s+function\s+(if\s+exists\s+)?akesis_|drop\s+constraint)
+      - pattern-not-inside: |
+          def downgrade(...):
+              ...
+    paths:
+      include: ["alembic/versions/**"]
+
+  # --- Secrets and release safety -----------------------------------------------------------------
+  - id: akesis-secret-in-log-call
+    languages: [python]
+    severity: ERROR
+    message: A secret-named value is passed to a logger. Log an identifier or a fingerprint instead.
+    patterns:
+      - pattern-either:
+          - pattern: $LOG.$LEVEL(..., $KW=$V, ...)
+      - metavariable-regex:
+          metavariable: $LEVEL
+          regex: ^(debug|info|warning|warn|error|exception|critical|msg)$
+      - metavariable-regex:
+          metavariable: $KW
+          regex: (?i)^(.*_)?(secret|password|passwd|private_key|token|access_token|refresh_token|authorization|api_key|cookie|session)$
+    paths:
+      include: ["src/**"]
+
+  - id: akesis-automatic-merge
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Akesis never merges: every fix is an approval-gated pull request (AGENTS.md section 4.7).
+    pattern-regex: (?i)(/pulls/[^"'\s]*/merge\b|/merges\b|enablePullRequestAutoMerge|mergePullRequest)
+    paths:
+      include: ["src/**"]
