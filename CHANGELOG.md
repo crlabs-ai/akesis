@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added (Phase 3B step 1: installation link generations schema, ADR-0013)
+* **Migrations 0012 and 0013 (expand only).** Immutable installation link generations stamped by the database, with ownership columns on pipelines and webhook deliveries, plus `workflow_runs`, webhook replays, installation state events and refresh jobs. No application path assigns ownership yet, and the remediation hold (ADR-0010) is unchanged.
+* **Enforced in the database:** generations cannot be deleted, truncated, reopened or forged, and closing one in the transaction that created it is refused. Pipeline ownership and identity cannot be changed, adopted, deleted or replaced. Legacy deliveries are never bound. Every trigger function pins its `search_path`.
+* **Operations:** both migrations take ACCESS EXCLUSIVE locks on `github_installations`, `pipelines` and `webhook_events`, so run them in a maintenance window. Downgrading drops ownership and link history, so export the data first.
+* **Known limitations:** the guards are tamper-evident, not tamper-proof, while the application connects as the table owner. A legacy delivery that is deleted and re-inserted gets a fresh `first_seen_at`. The step 2 ingestion gate must close that case.
+
 ### Added (Phase 2: GitHub sign-in, workspaces and tenant isolation, ADR-0012)
 * **GitHub sign-in.** The Akesis GitHub App's user authorization with PKCE (Authlib), single-use browser-bound `state`, server-side HttpOnly sessions with expiry, logout and sign-out-everywhere. GitHub user tokens are encrypted at rest and never reach the browser. New settings: `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `AUTH_REDIRECT_URI`, `AUTH_SESSION_TTL_HOURS`, `AUTH_COOKIE_SECURE`, `AUTH_TOKEN_ENCRYPTION_KEY`.
 * **Workspaces.** One personal workspace per user, team workspaces with GitHub-login invitations, and OWNER/ADMIN/MAINTAINER/APPROVER/VIEWER roles with no self-escalation. GitHub App installations are linked per workspace after checking the user's access on GitHub (migration `0010_identity_workspaces`).

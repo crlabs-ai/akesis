@@ -16,7 +16,7 @@ import respx
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -64,6 +64,8 @@ async def db() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     async with sessions() as session:
         await reset_identity(session)
         # Pipelines this file seeds: installation IDs 900000-999999 and these pipeline IDs.
+        # The schema refuses to delete pipelines; test cleanup only, superuser, this transaction.
+        await session.execute(text("SET LOCAL session_replication_role = replica"))
         await session.execute(
             delete(PipelineModel).where(
                 or_(

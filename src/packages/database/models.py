@@ -5,9 +5,13 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    FetchedValue,
     ForeignKey,
+    ForeignKeyConstraint,
+    Identity,
     Index,
     Integer,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -29,6 +33,16 @@ class WebhookEventModel(Base):
     __table_args__ = (
         Index("ix_webhook_events_due", "status", "next_retry_at"),
         Index("ix_webhook_events_listing", "updated_at", "delivery_id"),
+        ForeignKeyConstraint(
+            ["link_id", "workspace_id", "installation_id"],
+            [
+                "installation_link_generations.link_id",
+                "installation_link_generations.workspace_id",
+                "installation_link_generations.installation_id",
+            ],
+            name="fk_webhook_events_generation",
+            ondelete="RESTRICT",
+        ),
     )
 
     delivery_id: Mapped[str] = mapped_column(String(128), primary_key=True)
@@ -63,6 +77,22 @@ class WebhookEventModel(Base):
     )
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Phase 3B (ADR-0013). first_seen_at is stamped by a database trigger with clock_timestamp()
+    # and is NULL on every row that predates it: NULL means "no database-clock evidence". It is
+    # never written by the application. workspace_id/link_id bind a delivery to the generation it
+    # first resolved to; they are null together.
+    first_seen_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=FetchedValue()
+    )
+    workspace_id: Mapped[str | None] = mapped_column(String(40))
+    link_id: Mapped[str | None] = mapped_column(String(40))
+    replay_epoch: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    consistency_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    workflow_id: Mapped[int | None] = mapped_column(BigInteger)
+    trigger_event: Mapped[str | None] = mapped_column(String(32))
+    run_number: Mapped[int | None] = mapped_column(Integer)
+    run_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    run_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ApprovalModel(Base):
@@ -401,8 +431,24 @@ class PipelineModel(Base):
         doc="Timestamp of last pipeline update",
     )
 
+    # Phase 3B (ADR-0013): immutable tenant owner, assigned at admission. Null together; legacy
+    # rows stay NULL (unassigned) and are never adopted from the current installation mapping.
+    workspace_id: Mapped[str | None] = mapped_column(String(40))
+    link_id: Mapped[str | None] = mapped_column(String(40))
+
     __table_args__ = (
         Index("ix_pipelines_repo_run", "repository_owner", "repository_name", "run_id"),
+        Index("uq_pipelines_pipeline_link", "pipeline_id", "link_id", unique=True),
+        ForeignKeyConstraint(
+            ["link_id", "workspace_id", "installation_id"],
+            [
+                "installation_link_generations.link_id",
+                "installation_link_generations.workspace_id",
+                "installation_link_generations.installation_id",
+            ],
+            name="fk_pipelines_generation",
+            ondelete="RESTRICT",
+        ),
     )
 
 
@@ -574,6 +620,19 @@ class GitHubInstallationModel(Base):
     """A GitHub App installation linked to exactly one workspace (the primary key enforces it)."""
 
     __tablename__ = "github_installations"
+    __table_args__ = (
+        UniqueConstraint("link_id", name="uq_github_installations_link_id"),
+        ForeignKeyConstraint(
+            ["link_id", "workspace_id", "installation_id"],
+            [
+                "installation_link_generations.link_id",
+                "installation_link_generations.workspace_id",
+                "installation_link_generations.installation_id",
+            ],
+            name="fk_github_installations_generation",
+            ondelete="RESTRICT",
+        ),
+    )
 
     installation_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
     workspace_id: Mapped[str] = mapped_column(
@@ -586,6 +645,12 @@ class GitHubInstallationModel(Base):
         ForeignKey("users.user_id", ondelete="RESTRICT"), nullable=False
     )
     linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # ADR-0013: assigned by a database trigger when absent (old code never supplies it).
+    link_id: Mapped[str] = mapped_column(String(40), nullable=False, server_default=FetchedValue())
+    suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    github_suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    state_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    suspension_source: Mapped[str | None] = mapped_column(String(24))
 
 
 class WorkspaceRepositoryModel(Base):
@@ -604,3 +669,240 @@ class WorkspaceRepositoryModel(Base):
     full_name: Mapped[str] = mapped_column(String(255), nullable=False)
     private: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+# ---------------------------------------------------------------------------------------------
+# Phase 3B (ADR-0013): immutable installation link generations and supporting tables. The
+# migrations (0012, 0013) are the schema authority: they also hold the triggers and CHECK
+# constraints that these declarations do not repeat.
+# ---------------------------------------------------------------------------------------------
+
+
+class InstallationLinkGenerationModel(Base):
+    """One link of an installation to a workspace. Append-only; maintained by database triggers.
+
+    A generation is open if and only if its github_installations mapping exists. Ownership
+    timestamps come from the database clock; ``claimed_linked_at`` is application-clock data and
+    is informational only.
+    """
+
+    __tablename__ = "installation_link_generations"
+    __table_args__ = (
+        UniqueConstraint(
+            "link_id", "workspace_id", "installation_id", name="uq_generation_identity"
+        ),
+        UniqueConstraint("link_id", "installation_id", name="uq_generation_link_installation"),
+        Index(
+            "uq_generations_active_installation",
+            "installation_id",
+            unique=True,
+            postgresql_where=text("unlinked_at IS NULL"),
+        ),
+        Index("ix_generations_workspace", "workspace_id"),
+    )
+
+    link_id: Mapped[str] = mapped_column(
+        String(40), primary_key=True, server_default=FetchedValue()
+    )
+    installation_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    workspace_id: Mapped[str] = mapped_column(
+        ForeignKey("workspaces.workspace_id", ondelete="RESTRICT"), nullable=False
+    )
+    account_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    account_login: Mapped[str] = mapped_column(String(39), nullable=False)
+    account_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    linked_by: Mapped[str] = mapped_column(
+        ForeignKey("users.user_id", ondelete="RESTRICT"), nullable=False
+    )
+    generation_recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=FetchedValue()
+    )
+    claimed_linked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    unlinked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    unlinked_by: Mapped[str | None] = mapped_column(
+        ForeignKey("users.user_id", ondelete="RESTRICT")
+    )
+    unlink_reason: Mapped[str | None] = mapped_column(String(32))
+    origin: Mapped[str] = mapped_column(String(16), nullable=False)
+    # Creating transaction, stamped by trigger; a generation cannot close in that transaction.
+    created_txid: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=FetchedValue()
+    )
+
+
+class WebhookReplayModel(Base):
+    """Audit of one operator-authorized replay of a terminal rejection (max three per delivery)."""
+
+    __tablename__ = "webhook_replays"
+    __table_args__ = (
+        UniqueConstraint("delivery_id", "replay_number", name="uq_replay_delivery_number"),
+        UniqueConstraint("delivery_id", "idempotency_key", name="uq_replay_idempotency"),
+        Index(
+            "uq_replay_one_open",
+            "delivery_id",
+            unique=True,
+            postgresql_where=text("outcome = 'pending'"),
+        ),
+    )
+
+    replay_id: Mapped[str] = mapped_column(
+        String(40), primary_key=True, server_default=FetchedValue()
+    )
+    delivery_id: Mapped[str] = mapped_column(
+        ForeignKey("webhook_events.delivery_id", ondelete="RESTRICT"), nullable=False
+    )
+    replay_number: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    replay_epoch: Mapped[int] = mapped_column(Integer, nullable=False)
+    requested_by: Mapped[str] = mapped_column(
+        ForeignKey("users.user_id", ondelete="RESTRICT"), nullable=False
+    )
+    reason: Mapped[str] = mapped_column(String(500), nullable=False)
+    requested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=FetchedValue()
+    )
+    prior_failure_code: Mapped[str | None] = mapped_column(String(64))
+    outcome: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
+    outcome_code: Mapped[str | None] = mapped_column(String(64))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+
+
+class WorkflowRunModel(Base):
+    """Completed workflow-run outcome, distinct from an incident (allowlisted metadata only)."""
+
+    __tablename__ = "workflow_runs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["link_id", "workspace_id", "installation_id"],
+            [
+                "installation_link_generations.link_id",
+                "installation_link_generations.workspace_id",
+                "installation_link_generations.installation_id",
+            ],
+            name="fk_workflow_runs_generation",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["pipeline_id", "link_id"],
+            ["pipelines.pipeline_id", "pipelines.link_id"],
+            name="fk_workflow_runs_pipeline_generation",
+            ondelete="RESTRICT",
+        ),
+        Index("ix_workflow_runs_workspace_recorded", "workspace_id", "recorded_at"),
+        Index(
+            "ix_workflow_runs_attempts",
+            "workspace_id",
+            "event_repository_id",
+            "run_id",
+            text("run_attempt DESC"),
+        ),
+        Index("ix_workflow_runs_delivery", "delivery_id"),
+    )
+
+    workflow_run_id: Mapped[str] = mapped_column(
+        String(40), primary_key=True, server_default=FetchedValue()
+    )
+    semantic_key: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    delivery_id: Mapped[str] = mapped_column(
+        ForeignKey("webhook_events.delivery_id", ondelete="RESTRICT"), nullable=False
+    )
+    workspace_id: Mapped[str] = mapped_column(String(40), nullable=False)
+    link_id: Mapped[str] = mapped_column(String(40), nullable=False)
+    installation_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    event_repository_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    event_repository_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    source_repository_id: Mapped[int | None] = mapped_column(BigInteger)
+    source_repository_name: Mapped[str | None] = mapped_column(String(255))
+    run_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    run_attempt: Mapped[int] = mapped_column(Integer, nullable=False)
+    run_number: Mapped[int | None] = mapped_column(Integer)
+    workflow_id: Mapped[int | None] = mapped_column(BigInteger)
+    workflow_name: Mapped[str | None] = mapped_column(String(255))
+    trigger_event: Mapped[str | None] = mapped_column(String(32))
+    head_sha: Mapped[str | None] = mapped_column(String(40))
+    head_branch: Mapped[str | None] = mapped_column(String(255))
+    conclusion: Mapped[str] = mapped_column(String(32), nullable=False)
+    conclusion_raw: Mapped[str | None] = mapped_column(String(32))
+    classification: Mapped[str] = mapped_column(String(16), nullable=False)
+    attention: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    incident_ineligible_reason: Mapped[str | None] = mapped_column(String(32))
+    provenance_level: Mapped[str] = mapped_column(String(16), nullable=False)
+    run_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    run_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    run_url: Mapped[str | None] = mapped_column(String(512))
+    pipeline_id: Mapped[str | None] = mapped_column(String(64), unique=True)
+    replay_id: Mapped[str | None] = mapped_column(
+        ForeignKey("webhook_replays.replay_id", ondelete="RESTRICT")
+    )
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=FetchedValue()
+    )
+
+
+class InstallationStateEventModel(Base):
+    """Append-only observation of an installation's state (authoritative REST reads or hints)."""
+
+    __tablename__ = "installation_state_events"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["link_id", "installation_id"],
+            [
+                "installation_link_generations.link_id",
+                "installation_link_generations.installation_id",
+            ],
+            name="fk_state_events_link_installation",
+            ondelete="RESTRICT",
+        ),
+        Index("ix_state_events_link_recorded", "link_id", "recorded_at"),
+        Index("ix_state_events_installation_recorded", "installation_id", "recorded_at"),
+    )
+
+    event_id: Mapped[int] = mapped_column(BigInteger, Identity(always=False), primary_key=True)
+    installation_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    link_id: Mapped[str | None] = mapped_column(String(40))
+    source: Mapped[str] = mapped_column(String(24), nullable=False)
+    observed_state: Mapped[str] = mapped_column(String(16), nullable=False)
+    action_opaque: Mapped[str | None] = mapped_column(String(40))
+    delivery_id: Mapped[str | None] = mapped_column(
+        ForeignKey("webhook_events.delivery_id", ondelete="SET NULL")
+    )
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=FetchedValue()
+    )
+
+
+class InstallationRefreshJobModel(Base):
+    """Coalesced request to re-read an installation's state or repositories from GitHub."""
+
+    __tablename__ = "installation_refresh_jobs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["link_id", "installation_id"],
+            [
+                "installation_link_generations.link_id",
+                "installation_link_generations.installation_id",
+            ],
+            name="fk_refresh_jobs_link_installation",
+            ondelete="RESTRICT",
+        ),
+        Index(
+            "uq_refresh_jobs_coalesce",
+            "installation_id",
+            "kind",
+            unique=True,
+            postgresql_where=text("status IN ('pending', 'running')"),
+        ),
+        Index("ix_refresh_jobs_due", "status", "due_at"),
+    )
+
+    job_id: Mapped[str] = mapped_column(String(40), primary_key=True, server_default=FetchedValue())
+    installation_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    link_id: Mapped[str] = mapped_column(String(40), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=FetchedValue()
+    )
