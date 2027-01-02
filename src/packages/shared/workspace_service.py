@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
-from sqlalchemy import and_, delete, func, select, update
+from sqlalchemy import and_, delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -817,6 +817,12 @@ async def unlink_installation(
     """Unlink; its pipelines and repositories are invisible to the workspace immediately."""
     if not can_manage_members(scope.role):
         raise _forbidden()
+    # Audit metadata for the generation trigger that closes this link (ADR-0013). It is local to
+    # this transaction and grants nothing: the trigger, not this setting, closes the generation.
+    await db.execute(
+        text("SELECT set_config('akesis.actor_user_id', :actor, true)"),
+        {"actor": scope.user_id},
+    )
     result = await db.execute(
         delete(GitHubInstallationModel)
         .where(

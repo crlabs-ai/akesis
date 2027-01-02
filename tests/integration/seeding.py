@@ -5,7 +5,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import update
+from sqlalchemy import text, update
 
 from src.packages.database.models import PipelineModel, WebhookEventModel
 from src.packages.database.repositories import ApprovalRepository, PipelineRepository
@@ -150,6 +150,8 @@ async def seed_incident(
             approval_id=approval_id,
         )
         if case == "pipeline_mismatch":
+            # Corrupt data the schema refuses (incident_id is immutable): replica role, test only.
+            await session.execute(text("SET LOCAL session_replication_role = replica"))
             await session.execute(
                 update(PipelineModel)
                 .where(PipelineModel.pipeline_id == pipeline_id)

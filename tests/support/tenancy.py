@@ -43,10 +43,35 @@ class Tenant:
         return {SESSION_COOKIE: self.session_token}
 
 
+_IDENTITY_TABLES = (
+    "workflow_runs",
+    "webhook_replays",
+    "installation_state_events",
+    "installation_refresh_jobs",
+    "installation_link_generations",
+    "workspace_repositories",
+    "github_installations",
+    "workspace_invitations",
+    "workspace_memberships",
+    "auth_sessions",
+    "oauth_login_attempts",
+    "workspaces",
+    "users",
+)
+
+
 async def reset_identity(db: AsyncSession) -> None:
-    await db.execute(
-        text("TRUNCATE users, workspaces, github_installations, oauth_login_attempts CASCADE")
-    )
+    """Wipe identity and tenancy tables in the disposable test database.
+
+    Link generations are append-only and their integrity triggers refuse DELETE/TRUNCATE
+    (ADR-0013). Tests reset through the disposable database's superuser with triggers and FK
+    enforcement disabled for this transaction only; an application role cannot do this. Rows are
+    deleted explicitly rather than TRUNCATE ... CASCADE, because the cascade would now also reach
+    pipelines and webhook events through their generation foreign keys.
+    """
+    await db.execute(text("SET LOCAL session_replication_role = replica"))
+    for table in _IDENTITY_TABLES:
+        await db.execute(text(f"DELETE FROM {table}"))  # noqa: S608 - fixed constant list
     await db.commit()
 
 
