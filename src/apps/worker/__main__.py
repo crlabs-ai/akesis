@@ -9,6 +9,7 @@ import asyncio
 import signal
 
 from sqlalchemy import text
+from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.packages.database.session import get_session_factory
@@ -85,7 +86,11 @@ async def require_unprivileged_db_role(sessions: async_sessionmaker[AsyncSession
 async def run() -> None:
     require_worker_role()
     configure_logging(settings.log_level)
-    await require_unprivileged_db_role(get_session_factory())
+    try:
+        await require_unprivileged_db_role(get_session_factory())
+    except (OperationalError, InterfaceError, OSError) as error:
+        # Driver messages are never logged; the supervisor restarts the worker.
+        raise SystemExit(f"akesis-worker: database unavailable ({type(error).__name__})") from None
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGTERM, signal.SIGINT):

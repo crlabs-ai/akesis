@@ -375,6 +375,38 @@ async def test_a_finished_approval_cannot_be_replayed(
         await _refused(restricted, f"UPDATE approvals SET {change} {where}", "23514")
 
 
+async def test_temp_type_cannot_shadow_the_guard(owner: Sessions, restricted: Sessions) -> None:
+    """The guard declares `text` variables; a temp type of that name must not redirect them."""
+    await _park_leftovers(owner)
+    seeded = await seed_incident("valid")
+    approval_id = seeded.approval.approval_id
+    async with owner() as db:
+        await ApprovalRepository(db).record_decision(approval_id, ApprovalStatus.APPROVED, "U1")
+    async with restricted() as db:
+        claim: dict[str, Any] = {"batch": 5, "lease_seconds": 60, "max_attempts": 3}
+        await approval_jobs.claim_due(db, now=datetime.now(UTC), **claim)
+        assert await approval_jobs.complete(db, approval_id, 1, status="completed") == "recorded"
+        await db.commit()
+    async with restricted() as db:
+        for statement in (
+            "CREATE TYPE pg_temp.text AS ENUM ('pending')",
+            "CREATE FUNCTION pg_temp.shadow(varchar) RETURNS pg_temp.text LANGUAGE sql "
+            "AS $$ SELECT 'pending'::pg_temp.text $$",
+            "CREATE CAST (varchar AS pg_temp.text) WITH FUNCTION pg_temp.shadow(varchar) "
+            "AS ASSIGNMENT",
+        ):
+            await db.execute(text(statement))
+        with pytest.raises(DBAPIError) as refused:
+            await db.execute(
+                text(
+                    "UPDATE approvals SET execution_status = 'pending' "
+                    f"WHERE approval_id = '{approval_id}'"
+                )
+            )
+        assert getattr(refused.value.orig, "sqlstate", None) == "23514"
+        await db.rollback()
+
+
 async def test_verification_cannot_be_refreshed_or_reversed(
     owner: Sessions, restricted: Sessions
 ) -> None:

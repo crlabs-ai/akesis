@@ -257,7 +257,10 @@ docker image prune -f
 # Backup PostgreSQL database
 pg_dump -U postgres -d akesis -F c -f /var/backups/akesis_$(date +%Y%m%d_%H%M%S).dump
 
-# Restore PostgreSQL database
+# Restore PostgreSQL database.
+# On a new cluster, create the akesis_worker role FIRST (deployment guide, Step 1): pg_dump does not
+# include roles, and without it every grant and row-level security policy for the worker is lost.
+# Then re-enable its LOGIN and password.
 pg_restore -U postgres -d akesis /var/backups/akesis_backup_file.dump
 ```
 

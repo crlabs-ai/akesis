@@ -71,7 +71,8 @@ _POLICIES = (
 # completed and failed are final, so one human approval is never executed again.
 _TRIGGERS = (
     """
-    CREATE FUNCTION akesis_approval_execution_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+    CREATE FUNCTION akesis_approval_execution_guard() RETURNS trigger LANGUAGE plpgsql
+    SET search_path = pg_catalog, public, pg_temp AS $$
     DECLARE
         was text := coalesce(OLD.execution_status, 'none');
         now_ text := coalesce(NEW.execution_status, 'none');
@@ -99,7 +100,8 @@ _TRIGGERS = (
     # The binding is written once, and so is the verification time as far as the worker goes:
     # provenance_recovery legitimately refreshes verified_at after re-verifying with GitHub.
     """
-    CREATE FUNCTION akesis_webhook_event_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+    CREATE FUNCTION akesis_webhook_event_guard() RETURNS trigger LANGUAGE plpgsql
+    SET search_path = pg_catalog, public, pg_temp AS $$
     BEGIN
         -- A future verification time would stay "fresh" past its window.
         IF NEW.verified_at > clock_timestamp() + interval '5 minutes' THEN
