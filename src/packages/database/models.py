@@ -439,6 +439,12 @@ class PipelineModel(Base):
     __table_args__ = (
         Index("ix_pipelines_repo_run", "repository_owner", "repository_name", "run_id"),
         Index("uq_pipelines_pipeline_link", "pipeline_id", "link_id", unique=True),
+        Index(
+            "uq_pipelines_approval_id",
+            "approval_id",
+            unique=True,
+            postgresql_where=text("approval_id IS NOT NULL"),
+        ),
         ForeignKeyConstraint(
             ["link_id", "workspace_id", "installation_id"],
             [

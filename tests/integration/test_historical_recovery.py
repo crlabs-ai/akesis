@@ -192,7 +192,7 @@ async def test_unrecoverable_record_stays_non_actionable() -> None:
         await session.execute(
             update(WebhookEventModel)
             .where(WebhookEventModel.pipeline_id == pipeline_id)
-            .values(status="received")
+            .values(status="rejected")
         )
         await session.commit()
 

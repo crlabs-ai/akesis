@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added (least-privilege worker database role, ADR-0010 blocker 4)
+* **Migration `0014_worker_role`** creates `akesis_worker` without login: column-level grants, row-level security on `approvals` and `pipelines`, and guard triggers on approval execution and webhook deliveries. Run it in a maintenance window. The operator enables the role (deployment guide, Step 1). Outside development and test the worker refuses any other login.
+
 ### Added (Phase 3B step 1: installation link generations schema, ADR-0013)
 * **Migrations 0012 and 0013 (expand only).** Immutable installation link generations stamped by the database, with ownership columns on pipelines and webhook deliveries, plus `workflow_runs`, webhook replays, installation state events and refresh jobs. No application path assigns ownership yet, and the remediation hold (ADR-0010) is unchanged.
 * **Enforced in the database:** generations cannot be deleted, truncated, reopened or forged, and closing one in the transaction that created it is refused. Pipeline ownership and identity cannot be changed, adopted, deleted or replaced. Legacy deliveries are never bound. Every trigger function pins its `search_path`.

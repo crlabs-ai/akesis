@@ -149,7 +149,8 @@ async def _only(approval_id: str) -> None:
                 ApprovalModel.approval_id != approval_id,
                 ApprovalModel.execution_status.in_(("pending", "running", "held")),
             )
-            .values(execution_status="completed")
+            # Deferred rather than rewritten: the database refuses illegal transitions.
+            .values(execution_next_attempt_at=datetime.now(UTC) + timedelta(days=365))
         )
         await session.commit()
 
